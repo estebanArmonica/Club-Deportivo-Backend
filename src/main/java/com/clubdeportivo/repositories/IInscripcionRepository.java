@@ -21,6 +21,9 @@ public interface IInscripcionRepository extends JpaRepository<Inscripcion, Long>
      */
     List<Inscripcion> findByEstado(String estado);
 
+    /** Busca fechas por vencer */
+    List<Inscripcion> findByFechFin(LocalDate fecha);
+
     /**
      * Buscar inscripciones por estado (case insensitive)
      */
@@ -413,4 +416,10 @@ public interface IInscripcionRepository extends JpaRepository<Inscripcion, Long>
     */
     @Query("SELECT COUNT(i) FROM Inscripcion i WHERE i.grupo.id = :grupoId AND i.estado = 'ACTIVA'")
     Long countAlumnosActivosByGrupo(@Param("grupoId") Long grupoId);
+
+    /**
+      * buscamos la inscripcion y el pago dle alumno
+     */
+    @Query("SELECT i FROM Inscripcion i WHERE i.alumno.id = :alumnoId AND i.estado = 'ACTIVA'")
+    Optional<Inscripcion> findInscripcionActivaByAlumnoId(@Param("alumnoId") Long alumnoId);
 }

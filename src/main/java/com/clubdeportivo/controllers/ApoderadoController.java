@@ -1,19 +1,45 @@
 package com.clubdeportivo.controllers;
 
+import com.clubdeportivo.dtos.apoderado.ApoderadoAlumnosDTO;
+import com.clubdeportivo.dtos.apoderado.ApoderadoCreateDTO;
+import com.clubdeportivo.dtos.apoderado.ApoderadoUpdateDTO;
+import com.clubdeportivo.dtos.apoderado.CuotaApoderadoDTO;
+import com.clubdeportivo.dtos.apoderado.ParentescoCountDTO;
+import com.clubdeportivo.dtos.apoderado.ApoderadoResponseDTO;
+
+import com.clubdeportivo.errors.BusinessRuleException;
+import com.clubdeportivo.mappers.apoderado.ApoderadoMapper;
 import com.clubdeportivo.models.Apoderado;
 import com.clubdeportivo.services.apoderado.IApoderadoService;
+
 import io.swagger.v3.oas.annotations.tags.Tag;
+
 import jakarta.validation.Valid;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
 
+import org.springframework.http.ResponseEntity
+;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+
+import java.net.URI;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Stream;
 
 @Slf4j
 @RestController
@@ -22,156 +48,160 @@ import java.util.List;
 @Tag(name = "Apoderados", description = "Endpoints for Apoderados")
 public class ApoderadoController {
     private final IApoderadoService apoderadoService;
+    private final ApoderadoMapper apoderadoMapper;
 
     /**
-     * Crear un nuevo apoderado
-     */
-    @PostMapping("/create-apoderado")
-    public ResponseEntity<Apoderado> create(@Valid @RequestBody Apoderado apoderado) {
-        Apoderado created = apoderadoService.create(apoderado);
-        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+     * =============================================================
+     * Metodos GET
+     * ============================================================= 
+    */
+
+    /**
+     * realizamos una busqueda general y especifica con filtros 
+     * @param parentesco -> buscamos por parentestco
+     * @param contacto   -> buscamos por contacto
+     * @param alumnoId   -> buscamos por su alumno 
+     * @param alumnoRut  -> buscamos por el rut del alumno
+     * @param grupoId    -> buscamos por el grupo del alumno
+     * @return           -> devuelve un objeto json
+    */
+    @GetMapping 
+    public ResponseEntity<List<ApoderadoResponseDTO>> getAll(
+        @RequestParam(required = false) String parentesco,
+        @RequestParam(required = false) String contacto,
+        @RequestParam(required = false) Long alumnoId,
+        @RequestParam(required = false) String alumnoRut,
+        @RequestParam(required = false) Long grupoId
+    ) {
+        // creamos filtros de busquedas
+        long filtros = Stream.of(parentesco, contacto, alumnoId, alumnoRut, grupoId).filter(Objects::nonNull).count();
+        if (filtros > 1) {
+            throw new BusinessRuleException("Use solo un filtro a la vez");
+        }
+
+        List<Apoderado> apoderados;
+        if (parentesco != null) {
+            apoderados = apoderadoService.findByParentesco(parentesco);
+        } else if (contacto != null) {
+            apoderados = apoderadoService.searchByContacto(contacto);
+        } else if (alumnoId != null) {
+            apoderados = apoderadoService.findByAlumno(alumnoId);
+        } else if (alumnoRut != null) {
+            apoderados = apoderadoService.findByAlumnoRut(alumnoRut);
+        } else if (grupoId != null) {
+            apoderados = apoderadoService.findByGrupo(grupoId);
+        } else {
+            apoderados = apoderadoService.findAllWithAlumnos();
+        }
+
+        return ResponseEntity.ok(apoderadoMapper.toResponseList(apoderados));
     }
 
     /**
-     * Actualizar un apoderado existente
-     */
-    @PutMapping("/update-apoderado/{id}")
-    public ResponseEntity<Apoderado> update(
-            @PathVariable Long id,
-            @Valid @RequestBody Apoderado apoderado) {
-        Apoderado updated = apoderadoService.update(id, apoderado);
-        return ResponseEntity.ok(updated);
+     * genera una lista completo de los alumnos registrados de forma paginada
+     * @param pageable -> forma paginada con un minimo de 10 o se aumente
+     * @return         -> devuelve un listado completo con orden por apellido
+    */
+    @GetMapping(params = "page")
+    public ResponseEntity<Page<ApoderadoResponseDTO>> getPage(@PageableDefault(size = 10, sort = "apellido") Pageable pageable) {
+        return ResponseEntity.ok(apoderadoService.findAll(pageable).map(apoderadoMapper::toResponse));
+    } 
+    
+    /**
+     * buscamos por el id del apoderado
+     * @param id -> identificador del apoderado
+     * @return   -> devuelve a un solo apoderado
+    */
+    @GetMapping("/{id}")
+    public ResponseEntity<ApoderadoResponseDTO> getById(@PathVariable Long id) {
+        return ResponseEntity.ok(apoderadoMapper.toResponse(apoderadoService.findByIdWithAlumnos(id)));
+    }
+
+    /** Cuotas de los alumnos a cargo del apoderado */
+
+    /**
+     * busca el pago correspondiente del alumno para el apoderado
+     * @param id -> id del alumno con el pago correspondiente
+     * @return   -> devuelve un objeto json
+    */
+    @GetMapping("/{id}/cuotas")
+    public ResponseEntity<List<CuotaApoderadoDTO>> getCuotas(@PathVariable Long id) {
+        return ResponseEntity.ok(apoderadoService.getDashboardByApoderado(id));
     }
 
     /**
-     * Buscar apoderado por ID
-     */
-    @GetMapping("/list-apoderado/{id}")
-    public ResponseEntity<Apoderado> getById(@PathVariable Long id) {
-        Apoderado apoderado = apoderadoService.findByIdWithAlumnos(id);
-        return ResponseEntity.ok(apoderado);
+     * =============================================================
+     * Metodo POST
+     * ============================================================= 
+    */
+
+    @PostMapping
+    public ResponseEntity<ApoderadoResponseDTO> create(@Valid @RequestBody ApoderadoCreateDTO request) {
+        Apoderado created = apoderadoService.create(request);
+
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+                .path("/{id}")
+                .buildAndExpand(created.getId())
+                .toUri();
+
+        return ResponseEntity.created(location).body(apoderadoMapper.toResponse(created));
     }
 
     /**
-     * Buscar apoderado por contacto
-     */
-    @GetMapping("/contacto/{contacto}")
-    public ResponseEntity<Apoderado> getByContacto(@PathVariable String contacto) {
-        Apoderado apoderado = apoderadoService.findByContacto(contacto);
-        return ResponseEntity.ok(apoderado);
-    }
+     * =============================================================
+     * Metodo PUT
+     * ============================================================= 
+    */
 
     /**
-     * Listar todos los apoderados
-     */
-    @GetMapping("/list-all")
-    public ResponseEntity<List<Apoderado>> getAll() {
-        return ResponseEntity.ok(apoderadoService.findAllWithAlumnos());
+     * Actualizamos los datos de un apoderado buscando por su id
+     * @param id      -> identificador del apoderado para actualizar
+     * @param request -> datos necesarios y opcionales a actualizar
+     * @return        -> devuelve un objeto con los datos actualizados del apoderado
+    */
+    @PutMapping("/{id}")
+    public ResponseEntity<ApoderadoResponseDTO> update(@PathVariable Long id, @Valid @RequestBody ApoderadoUpdateDTO request) {
+        return ResponseEntity.ok(apoderadoMapper.toResponse(apoderadoService.update(id, request)));
     }
+    
+    /**
+     * =============================================================
+     * Metodo DELETE
+     * ============================================================= 
+    */
 
     /**
-     * Listar todos los apoderados con paginación
-     */
-    @GetMapping("/page")
-    public ResponseEntity<Page<Apoderado>> getAllPage(
-            @PageableDefault(size = 10, sort = "parentesco") Pageable pageable) {
-        return ResponseEntity.ok(apoderadoService.findAll(pageable));
-    }
-
-    /**
-     * Buscar apoderados por parentesco
-     */
-    @GetMapping("/parentesco/{parentesco}")
-    public ResponseEntity<List<Apoderado>> getByParentesco(@PathVariable String parentesco) {
-        return ResponseEntity.ok(apoderadoService.findByParentesco(parentesco));
-    }
-
-    /**
-     * Buscar apoderados por contacto (búsqueda parcial)
-     */
-    @GetMapping("/buscar")
-    public ResponseEntity<List<Apoderado>> searchByContacto(@RequestParam String contacto) {
-        return ResponseEntity.ok(apoderadoService.searchByContacto(contacto));
-    }
-
-    /**
-     * Buscar apoderados por alumno
-     */
-    @GetMapping("/alumno/{alumnoId}")
-    public ResponseEntity<List<Apoderado>> getByAlumno(@PathVariable Long alumnoId) {
-        return ResponseEntity.ok(apoderadoService.findByAlumno(alumnoId));
-    }
-
-    /**
-     * Buscar apoderados por RUT de alumno
-     */
-    @GetMapping("/alumno-rut/{rut}")
-    public ResponseEntity<List<Apoderado>> getByAlumnoRut(@PathVariable String rut) {
-        return ResponseEntity.ok(apoderadoService.findByAlumnoRut(rut));
-    }
-
-    /**
-     * Buscar apoderados por grupo
-     */
-    @GetMapping("/grupo/{grupoId}")
-    public ResponseEntity<List<Apoderado>> getByGrupo(@PathVariable Long grupoId) {
-        return ResponseEntity.ok(apoderadoService.findByGrupo(grupoId));
-    }
-
-    /**
-     * Eliminar un apoderado
-     */
+     * Borramos un apoderado buscando por su id
+     * @param id -> identificador del apoderado a borrar
+     * @return   -> devuelve un objeto del apoderado borrado
+    */
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         apoderadoService.deletePhysical(id);
         return ResponseEntity.noContent().build();
     }
 
-    // ============================================================
-    // ESTADÍSTICAS
-    // ============================================================
+    /**
+     * =============================================================
+     * Metodo de estadisticas con GET
+     * ============================================================= 
+    */
 
     /**
-     * Contar apoderados por parentesco
-     */
+     * registra una estadisticas de conteo de parentestco "padre, madre, tio, tia, hermana, etc"
+     * @return -> devuelve un conteo final 
+    */
     @GetMapping("/estadisticas/parentesco")
-    public ResponseEntity<List<Object[]>> getCountByParentesco() {
+    public ResponseEntity<List<ParentescoCountDTO>> countByParentesco() {
         return ResponseEntity.ok(apoderadoService.countApoderadosByParentesco());
     }
 
     /**
-     * Obtener apoderados con más alumnos
-     */
-    @GetMapping("/top-alumnos")
-    public ResponseEntity<List<Object[]>> getApoderadosConMasAlumnos() {
+     * registra los top alumnos 
+     * @return -> devuelve un json
+    */
+    @GetMapping("/estadisticas/top-alumnos")
+    public ResponseEntity<List<ApoderadoAlumnosDTO>> topAlumnos() {
         return ResponseEntity.ok(apoderadoService.findApoderadosConMasAlumnos());
-    }
-
-    // ============================================================
-    // VALIDACIONES
-    // ============================================================
-
-    /**
-     * Verificar si existe un apoderado por ID
-     */
-    @GetMapping("/validar/{id}")
-    public ResponseEntity<Boolean> existsById(@PathVariable Long id) {
-        return ResponseEntity.ok(apoderadoService.existsById(id));
-    }
-
-    /**
-     * Verificar si existe un apoderado por contacto
-     */
-    @GetMapping("/validar/contacto")
-    public ResponseEntity<Boolean> existsByContacto(@RequestParam String contacto) {
-        return ResponseEntity.ok(apoderadoService.existsByContacto(contacto));
-    }
-
-    /**
-     * Verificar si un apoderado tiene alumnos
-     */
-    @GetMapping("/validar/{id}/has-alumnos")
-    public ResponseEntity<Boolean> hasAlumnos(@PathVariable Long id) {
-        return ResponseEntity.ok(apoderadoService.hasAlumnos(id));
     }
 }

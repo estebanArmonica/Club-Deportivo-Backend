@@ -1,220 +1,186 @@
 package com.clubdeportivo.controllers;
 
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import java.net.URI;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
+
+import com.clubdeportivo.dtos.alumno.AlumnoAsistenciasDTO;
+import com.clubdeportivo.dtos.alumno.AlumnoRequestDTO;
+import com.clubdeportivo.dtos.alumno.AlumnoResponseDTO;
+import com.clubdeportivo.errors.BusinessRuleException;
+import com.clubdeportivo.mappers.alumno.AlumnoMapper;
 import com.clubdeportivo.models.Alumno;
 import com.clubdeportivo.services.alumno.IAlumnoService;
+
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.web.PageableDefault;
-import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDate;
-import java.util.List;
-
-@Slf4j
-@RestController
-@RequestMapping("api/v1/alumnos")
-@RequiredArgsConstructor
-@Tag(name = "Alumnos", description = "Endpoints for Alumnos")
+@RestController 
+@RequestMapping ("/api/v1/alumnos")
+@RequiredArgsConstructor 
+@Tag (name = "Alumnos", description = "Gestión de alumnos del club")
 public class AlumnoController {
+
     private final IAlumnoService alumnoService;
+    private final AlumnoMapper alumnoMapper;
 
-    // Metodo GET
-
-    /**
-     *  Lista a todos los alumons disponibles en el sistema
-     * @return una lista de objetos
-     */
-    @GetMapping("/list-all")
-    public ResponseEntity<List<Alumno>> getAll() {
-        return ResponseEntity.ok(alumnoService.findAllWithApoderados());
-    }
+    // ============================================================
+    // GET
+    // ============================================================
 
     /**
-     *  Buscamos a un alumno por el ID
-     * @param id: identificador a buscar del alumno
-     * @return un objecto del alumno buscado
-     */
-    @GetMapping("/list-alumno/{id}")
-    public ResponseEntity<Alumno> getById(@PathVariable Long id) {
-        Alumno alumno = alumnoService.findByIdWithApoderados(id);
-        return ResponseEntity.ok(alumno);
-    }
-
-    /**
-     * Buscamos a un alumno a travez de su RUT
-     * @param rut: rol unico del alumno a buscar
-     * @return un objeto del alumon buscado por el RUT
-     */
-    @GetMapping("/rut/{rut}")
-    public ResponseEntity<Alumno> getByRut(@PathVariable String rut) {
-        Alumno alumno = alumnoService.findByRut(rut);
-        return ResponseEntity.ok(alumno);
-    }
-
-    /**
-     * Listamos a todos los alumnos disponibles en el sistema por paginación
-     * @param pageable: objeto que pagina a cada alumno
-     * @return: un objeto para la paginacion de todos los alumnos disponibles en el sistema
-     */
-    @GetMapping("/page")
-    public ResponseEntity<Page<Alumno>> getAllPage(@PageableDefault(size = 10, sort = "nombre") Pageable pageable) {
-        return ResponseEntity.ok(alumnoService.findAll(pageable));
-    }
-
-    /**
-     * Listamos a todos aquellos alumnos que tienen su rol activo
-     * @return un objeto con alumnos aún activos
-     */
-    @GetMapping("/activos")
-    public ResponseEntity<List<Alumno>> getActivos() {
-        return ResponseEntity.ok(alumnoService.findActivos());
-    }
-
-    /**
-     * Listamos a todos aquellos alumnos que tienen su rol inactivo
-     * @return un objeto con alumnos inactivos
-     */
-    @GetMapping("/inactivos")
-    public ResponseEntity<List<Alumno>> getInactivos() {
-        return ResponseEntity.ok(alumnoService.findInactivos());
-    }
-
-    /**
-     * Buscamos a ún o más alumnos por su nombre o apellido
-     * @param nombre nombre del alumno
-     * @param apellido apellido del alumno
-     * @return un objeto de la busqueda especifica por nombre y apellido
-     */
-    @GetMapping("/buscar")
-    public ResponseEntity<List<Alumno>> search(
+     * Lista de forma general a todos los alumnos registrados y a la vez
+     * no da la opción de generar una busqueda especifica
+     * @param activo           -> buscamos alumnos activos o inactivos
+     * @param nombre           -> buscamos por el nombre del alumno
+     * @param apellido         -> buscamos por su apellido
+     * @param apoderadoId      -> buscamos un alumno por el apoderado asigando
+     * @param grupoId          -> buscamos un alumno por su grupo
+     * @param edadMin          -> buscamos alumnos por edad minima
+     * @param edadMax          -> buscamos alumnos por edad maxima
+     * @param inscripcionDesde -> buscamos inscripciones de inicio
+     * @param inscripcionHasta -> buscamos inscripciones de termino
+     * @return                 -> devuelve un listado de busquedas o general list
+    */
+    @GetMapping 
+    public ResponseEntity<List<AlumnoResponseDTO>> getAll(
+            @RequestParam (required = false) Boolean activo,
             @RequestParam(required = false) String nombre,
-            @RequestParam(required = false) String apellido) {
-        return ResponseEntity.ok(alumnoService.searchByNombreOrApellido(nombre, apellido));
+            @RequestParam(required = false) String apellido,
+            @RequestParam(required = false) Long apoderadoId,
+            @RequestParam(required = false) Long grupoId,
+            @RequestParam(required = false) Integer edadMin,
+            @RequestParam(required = false) Integer edadMax,
+            @RequestParam(required = false) @DateTimeFormat (iso = DateTimeFormat.ISO.DATE) LocalDate inscripcionDesde,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inscripcionHasta) {
+
+        // Los rangos deben venir completos
+        if ((edadMin == null) != (edadMax == null)) {
+            throw new BusinessRuleException("Debe indicar edadMin y edadMax juntos");
+        }
+        if ((inscripcionDesde == null) != (inscripcionHasta == null)) {
+            throw new BusinessRuleException("Debe indicar inscripcionDesde e inscripcionHasta juntos");
+        }
+
+        List<Alumno> alumnos;
+        if (apoderadoId != null) {
+            alumnos = alumnoService.findByApoderado(apoderadoId);
+        } else if (grupoId != null) {
+            alumnos = alumnoService.findAlumnosActivosByGrupo(grupoId);
+        } else if (nombre != null || apellido != null) {
+            alumnos = alumnoService.searchByNombreOrApellido(nombre, apellido);
+        } else if (edadMin != null) {
+            alumnos = alumnoService.findByRangoEdad(edadMin, edadMax);
+        } else if (inscripcionDesde != null) {
+            alumnos = alumnoService.findByFechInscripcionBetween(inscripcionDesde, inscripcionHasta);
+        } else if (activo != null) {
+            alumnos = activo ? alumnoService.findActivos() : alumnoService.findInactivos();
+        } else {
+            alumnos = alumnoService.findAllWithApoderados();
+        }
+
+        return ResponseEntity.ok(alumnoMapper.toResponseList(alumnos));
     }
 
     /**
-     * Buscamos a un alumno a travez de un rango de edad
-     * @param inicio edad minimo
-     * @param fin edad final del rango
-     * @return un objeto del rango de inicio y fin
-     */
-    @GetMapping("/fechas-inscripcion")
-    public ResponseEntity<List<Alumno>> getByFechasInscripcion(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio, @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fin) {
-        return ResponseEntity.ok(alumnoService.findByFechInscripcionBetween(inicio, fin));
+     * Devuele un listado completo de todos los alumnos registrados de forma 
+     * paginada si es que este se envia junto con REST 
+     * @param pageable -> forma paginada
+     * @return         -> devuelve una lista paginada de maximo 10/menos/max
+    */
+    @GetMapping(params = "page")
+    public ResponseEntity<Page<AlumnoResponseDTO>> getPage(
+            @PageableDefault (size = 10, sort = "nombre") Pageable pageable) {
+        return ResponseEntity.ok(alumnoService.findAll(pageable).map(alumnoMapper::toResponse));
     }
 
     /**
-     * Buscar alumnos por apoderado
-     */
-    @GetMapping("/apoderado/{apoderadoId}")
-    public ResponseEntity<List<Alumno>> getByApoderado(@PathVariable Long apoderadoId) {
-        return ResponseEntity.ok(alumnoService.findByApoderado(apoderadoId));
+     * buscamos a un alumnos especifico por su identificador 
+     * @param id -> identificador a buscar
+     * @return   -> devuelve un alumno buscado por su ID
+    */
+    @GetMapping("/{id}")
+    public ResponseEntity<AlumnoResponseDTO> getById(@PathVariable Long id) {
+        return ResponseEntity.ok(alumnoMapper.toResponse(alumnoService.findByIdWithApoderados(id)));
     }
 
     /**
-     * Buscar alumnos activos por grupo
-     */
-    @GetMapping("/grupo/{grupoId}/activos")
-    public ResponseEntity<List<Alumno>> getActivosByGrupo(@PathVariable Long grupoId) {
-        return ResponseEntity.ok(alumnoService.findAlumnosActivosByGrupo(grupoId));
+     * buscamos a un alumno por su rut
+     * @param rut -> rut del alumno
+     * @return    -> devuelve a un alumno especifico por su rut
+    */
+    @GetMapping("/rut/{rut}")
+    public ResponseEntity<AlumnoResponseDTO> getByRut(@PathVariable String rut) {
+        return ResponseEntity.ok(alumnoMapper.toResponse(alumnoService.findByRut(rut)));
     }
+
+    // ============================================================
+    // POST
+    // ============================================================
 
     /**
-     * Buscar alumnos que asistieron a una clase
-     */
-    @GetMapping("/clase/{claseId}/asistieron")
-    public ResponseEntity<List<Alumno>> getQueAsistieronAClase(@PathVariable Long claseId) {
-        return ResponseEntity.ok(alumnoService.findAlumnosQueAsistieronAClase(claseId));
+     * registramos a un alumno nuevo en el sistema
+     * @param request -> datos para registar a un alumno
+     * @return        -> devuelve una lista completa del nuevo alumno registrado
+    */
+    @PostMapping
+    public ResponseEntity<AlumnoResponseDTO> create(@Valid @RequestBody AlumnoRequestDTO request) {
+        Alumno created = alumnoService.create(request);
+
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+                .path("/{id}")
+                .buildAndExpand(created.getId())
+                .toUri();
+
+        return ResponseEntity.created(location).body(alumnoMapper.toResponse(created));
     }
+
+    // ============================================================
+    // PUT
+    // ============================================================
 
     /**
-     * Buscar alumnos que NO asistieron a una clase
-     */
-    @GetMapping("/clase/{claseId}/no-asistieron")
-    public ResponseEntity<List<Alumno>> getQueNoAsistieronAClase(@PathVariable Long claseId) {
-        return ResponseEntity.ok(alumnoService.findAlumnosQueNoAsistieronAClase(claseId));
+     * actualiza los datos de un alumno buscando por su ID
+     * @param id      -> identificador del alumno
+     * @param request -> datos necesarios y opcionales que se pueden actualizar
+     * @return        -> devuelve al alumno con datos actualizados
+    */
+    @PutMapping("/{id}")
+    public ResponseEntity<AlumnoResponseDTO> update(@PathVariable Long id,
+                                                    @Valid @RequestBody AlumnoRequestDTO request) {
+        return ResponseEntity.ok(alumnoMapper.toResponse(alumnoService.update(id, request)));
     }
+
+    // ============================================================
+    // DELETE (borrado lógico)
+    // ============================================================
 
     /**
-     * Buscar alumnos por rango de edad
-     */
-    @GetMapping("/edad")
-    public ResponseEntity<List<Alumno>> getByEdad(
-            @RequestParam int edadMin,
-            @RequestParam int edadMax) {
-        return ResponseEntity.ok(alumnoService.findByRangoEdad(edadMin, edadMax));
-    }
-
-    // Metodo POST
-
-    /**
-     * Creamos a un nuevo alumnos a registrar
-     * @param aLumno objeto del alumno que se va a agregar
-     * @return returna un objeto nuevo
-     */
-    @PostMapping("/create-alumno")
-    public ResponseEntity<Alumno> create(@Valid @RequestBody Alumno aLumno) {
-        Alumno created = alumnoService.create(aLumno);
-        return ResponseEntity.status(HttpStatus.CREATED).body(created);
-    }
-
-    // Metodo PUT
-
-    /**
-     * Buscamos un alumno por el id para actualizar los datos necesarios
-     * @param id identificador a buscar
-     * @param alumno alumno a actualizar
-     * @return un objeto de un alumno actualizado
-     */
-    @PutMapping("/update-alumno/{id}")
-    public ResponseEntity<Alumno> update(@PathVariable Long id, @RequestBody Alumno alumno) {
-        Alumno updated = alumnoService.update(id, alumno);
-        return ResponseEntity.ok(updated);
-    }
-
-    /**
-     * Verificar si existe un alumno por ID
-     */
-    @GetMapping("/validar/{id}")
-    public ResponseEntity<Boolean> existsById(@PathVariable Long id) {
-        return ResponseEntity.ok(alumnoService.existsById(id));
-    }
-
-    /**
-     * Verificar si existe un alumno por RUT
-     */
-    @GetMapping("/validar/rut")
-    public ResponseEntity<Boolean> existsByRut(@RequestParam String rut) {
-        return ResponseEntity.ok(alumnoService.existsByRut(rut));
-    }
-
-    /**
-     * Verificar si un alumno está activo
-     */
-    @GetMapping("/validar/{id}/activo")
-    public ResponseEntity<Boolean> isActivo(@PathVariable Long id) {
-        return ResponseEntity.ok(alumnoService.isActivo(id));
-    }
-
-    /**
-     * Verificar si un alumno está inscrito en un grupo
-     */
-    @GetMapping("/validar/inscripcion")
-    public ResponseEntity<Boolean> isAlumnoInscritoEnGrupo(
-            @RequestParam Long alumnoId,
-            @RequestParam Long grupoId) {
-        return ResponseEntity.ok(alumnoService.isAlumnoInscritoEnGrupo(alumnoId, grupoId));
-    }
-
-    // Metodo DELETE
-    @DeleteMapping("/delete-alumno/{id}")
+     * borramos a un alumno del sistema (pero queda guardado en la base de datos)
+     * Self delete
+     * @param id -> identificador del alumno a buscar y eliminar
+     * @return   -> devuelve un objeto dle alumno borrado
+    */
+    @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         alumnoService.deleteLogical(id);
         return ResponseEntity.noContent().build();
@@ -225,18 +191,20 @@ public class AlumnoController {
     // ============================================================
 
     /**
-     * Contar alumnos activos
-     */
-    @GetMapping("/contar-activos")
-    public ResponseEntity<Long> countAlumnosActivos() {
-        return ResponseEntity.ok(alumnoService.countAlumnosActivos());
+     * genera una estadisticas de conteo de alumnos activos 
+     * @return -> devuelve el conteo de alumnos que son con activos
+    */
+    @GetMapping("/estadisticas/activos")
+    public ResponseEntity<Map<String, Long>> countActivos() {
+        return ResponseEntity.ok(Map.of("activos", alumnoService.countAlumnosActivos()));
     }
 
     /**
-     * Obtener alumnos con más asistencias
-     */
-    @GetMapping("/top-asistencias")
-    public ResponseEntity<List<Object[]>> getAlumnosConMasAsistencias() {
+     * genera un repotte de los alumnos con más asistencias
+     * @return -> devuevle el conteo de alumnos con más asistencias
+    */
+    @GetMapping("/estadisticas/top-asistencias")
+    public ResponseEntity<List<AlumnoAsistenciasDTO>> topAsistencias() {
         return ResponseEntity.ok(alumnoService.findAlumnosConMasAsistencias());
     }
 }

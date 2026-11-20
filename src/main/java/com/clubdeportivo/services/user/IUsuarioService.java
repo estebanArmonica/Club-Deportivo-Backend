@@ -1,5 +1,6 @@
 package com.clubdeportivo.services.user;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.domain.Page;
@@ -27,4 +28,6 @@ public interface IUsuarioService {
     void activateUser(Long id);
 
     void deactivateUser(Long id);
+
+    Usuario asignarRoles(Long id, List<Long> rolesId);
 }

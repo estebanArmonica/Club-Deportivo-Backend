@@ -1,7 +1,12 @@
 package com.clubdeportivo.controllers;
 
+import com.clubdeportivo.dtos.encargadosucursal.EncargadoSucursalDTO;
 import com.clubdeportivo.dtos.encargadosucursal.EstadisticasEncargadoSucursalDTO;
 import com.clubdeportivo.models.EncargadoSucursal;
+import com.clubdeportivo.models.Sucursal;
+import com.clubdeportivo.models.Usuario;
+import com.clubdeportivo.repositories.ISucursalRepository;
+import com.clubdeportivo.repositories.IUsuarioRepository;
 import com.clubdeportivo.services.encargadosucursal.IEncargadoSucursalService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -10,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @Slf4j
@@ -19,34 +25,66 @@ import java.util.List;
 @Tag(name = "EncargadosSucursales", description = "Endpoints for Encargados Sucursales")
 public class EncargadoSucursalController {
     private final IEncargadoSucursalService encargadoSucursalService;
+    private final IUsuarioRepository usuarioRepository;
+    private final ISucursalRepository sucursalRepository;
 
     /**
      * Crear una nueva asignación de encargado a sucursal
      */
     @PostMapping("/create-encargado")
-    public ResponseEntity<EncargadoSucursal> create(@RequestBody EncargadoSucursal encargadoSucursal) {
-        EncargadoSucursal created = encargadoSucursalService.create(encargadoSucursal);
+    public ResponseEntity<EncargadoSucursal> create(@RequestBody EncargadoSucursalDTO dto) {
+        
+        // creamos una nueva entidad
+        EncargadoSucursal encargado = new EncargadoSucursal();
+        
+        // campos necesarios para el DTO
+        encargado.setTurno(dto.getTurno());
+        encargado.setFechAsignacion(dto.getFechAsignacion() != null ? dto.getFechAsignacion() : LocalDate.now());
+        encargado.setActivo(dto.getActivo() != null ? dto.getActivo() : true);
+
+        // buscamos al usuario y la sucursal
+        Usuario usuario = usuarioRepository.findById(dto.getIdUsuario())
+            .orElseThrow(() -> new RuntimeException("Usuario no encontrado"));
+        
+        Sucursal sucursal = sucursalRepository.findById(dto.getIdSucursal())
+            .orElseThrow(() -> new RuntimeException("Sucursal no encontrada"));
+
+        encargado.setUser(usuario);
+        encargado.setSucursal(sucursal);
+
+        // creamos la clave compuesta
+        EncargadoSucursal.EncargadoSucursalId id = new EncargadoSucursal.EncargadoSucursalId(
+            sucursal.getId(), usuario.getId()
+        );
+
+        encargado.setId(id);
+
+        EncargadoSucursal created = encargadoSucursalService.create(encargado);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     /**
      * Actualizar una asignación existente
      */
-    @PutMapping("/update-encargado/{id}")
-    public ResponseEntity<EncargadoSucursal> update(
-            @PathVariable Long id,
-            @RequestBody EncargadoSucursal encargadoSucursal) {
-        EncargadoSucursal updated = encargadoSucursalService.update(id, encargadoSucursal);
-        return ResponseEntity.ok(updated);
+    @PutMapping("/update-encargado/{idSucursal}/{idEncargado}")
+    public ResponseEntity<EncargadoSucursal> update(@PathVariable Long idSucursal, @PathVariable Long idEncargado, @RequestBody EncargadoSucursalDTO dto) {
+        EncargadoSucursal.EncargadoSucursalId id = new EncargadoSucursal.EncargadoSucursalId(idSucursal, idEncargado);
+
+        EncargadoSucursal actualizado = new EncargadoSucursal();
+        actualizado.setTurno(dto.getTurno());
+        actualizado.setFechAsignacion(dto.getFechAsignacion());
+        actualizado.setActivo(dto.getActivo());
+
+        return ResponseEntity.ok(encargadoSucursalService.update(id, actualizado));
     }
 
     /**
      * Buscar asignación por ID
      */
-    @GetMapping("/list-encargado/{id}")
-    public ResponseEntity<EncargadoSucursal> getById(@PathVariable Long id) {
-        EncargadoSucursal encargadoSucursal = encargadoSucursalService.findByIdWithAllRelations(id);
-        return ResponseEntity.ok(encargadoSucursal);
+    @GetMapping("/list-encargado/{idSucursal}/{idEncargado}")
+    public ResponseEntity<EncargadoSucursal> getById(@PathVariable Long idSucursal, @PathVariable Long idEncargado) {
+        var id = new EncargadoSucursal.EncargadoSucursalId(idSucursal, idEncargado);
+        return ResponseEntity.ok(encargadoSucursalService.findByIdWithAllRelations(id));
     }
 
     /**
@@ -110,8 +148,9 @@ public class EncargadoSucursalController {
     /**
      * Desactivar una asignación (borrado lógico)
      */
-    @DeleteMapping("/delete-encargado/{id}")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
+    @DeleteMapping("/delete-encargado/{idSucursal}/{idEncargado}")
+    public ResponseEntity<Void> delete(@PathVariable Long idSucursal, @PathVariable Long idEncargado) {
+        var id = new EncargadoSucursal.EncargadoSucursalId(idSucursal, idEncargado);
         encargadoSucursalService.deleteLogical(id);
         return ResponseEntity.noContent().build();
     }
@@ -123,16 +162,15 @@ public class EncargadoSucursalController {
     /**
      * Verificar si una asignación existe
      */
-    @GetMapping("/validar/{id}")
-    public ResponseEntity<Boolean> existsById(@PathVariable Long id) {
+    @GetMapping("/validar/{idSucursal}/{idEncargado}")
+    public ResponseEntity<Boolean> existsById(@PathVariable Long idSucursal, @PathVariable Long idEncargado) {
+        var id = new EncargadoSucursal.EncargadoSucursalId(idSucursal, idEncargado);
         return ResponseEntity.ok(encargadoSucursalService.existsById(id));
     }
 
-    /**
-     * Verificar si una asignación está activa
-     */
-    @GetMapping("/validar/{id}/activo")
-    public ResponseEntity<Boolean> isActivo(@PathVariable Long id) {
+    @GetMapping("/validar/{idSucursal}/{idEncargado}/activo")
+    public ResponseEntity<Boolean> isActivo(@PathVariable Long idSucursal, @PathVariable Long idEncargado) {
+        var id = new EncargadoSucursal.EncargadoSucursalId(idSucursal, idEncargado);
         return ResponseEntity.ok(encargadoSucursalService.isActivo(id));
     }
 
@@ -140,10 +178,7 @@ public class EncargadoSucursalController {
      * Verificar si un usuario ya está asignado a una sucursal con un turno específico
      */
     @GetMapping("/validar/asignacion")
-    public ResponseEntity<Boolean> existsUsuarioAsignadoSucursalTurno(
-            @RequestParam Long usuarioId,
-            @RequestParam Long sucursalId,
-            @RequestParam String turno) {
+    public ResponseEntity<Boolean> existsUsuarioAsignadoSucursalTurno(@RequestParam Long usuarioId, @RequestParam Long sucursalId, @RequestParam String turno) {
         return ResponseEntity.ok(encargadoSucursalService.existsUsuarioAsignadoSucursalTurno(usuarioId, sucursalId, turno));
     }
 

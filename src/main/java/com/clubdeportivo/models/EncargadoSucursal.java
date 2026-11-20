@@ -1,7 +1,16 @@
 package com.clubdeportivo.models;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import jakarta.persistence.*;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Table;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.EmbeddedId;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.Embeddable;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -32,12 +41,12 @@ public class EncargadoSucursal {
     @Builder.Default
     private Boolean activo = true;
 
-    @ManyToOne(fetch = FetchType.LAZY, cascade = CascadeType.ALL)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JsonProperty("id_sucursal")
     @JoinColumn(name = "id_sucursal", insertable = false, updatable = false)
     private Sucursal sucursal;
 
-    @ManyToOne(fetch = FetchType.LAZY, cascade = CascadeType.ALL)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JsonProperty("id_encargado")
     @JoinColumn(name = "id_encargado", insertable = false, updatable = false)
     private Usuario user;

@@ -1,5 +1,7 @@
 package com.clubdeportivo.services.alumno;
 
+import com.clubdeportivo.dtos.alumno.AlumnoAsistenciasDTO;
+import com.clubdeportivo.dtos.alumno.AlumnoRequestDTO;
 import com.clubdeportivo.models.Alumno;
 import java.util.List;
 import java.time.LocalDate;
@@ -11,12 +13,12 @@ public interface IAlumnoService {
     /**
      * Crear un nuevo alumno
      */
-    Alumno create(Alumno alumno);
+    Alumno create(AlumnoRequestDTO request);
 
     /**
      * Actualizar un alumno existente
      */
-    Alumno update(Long id, Alumno alumnoActualizado);
+    Alumno update(Long id, AlumnoRequestDTO request);
 
     /**
      * Eliminar un alumno (borrado lógico)
@@ -138,5 +140,5 @@ public interface IAlumnoService {
     /**
      * Obtener alumnos con más asistencias
      */
-    List<Object[]> findAlumnosConMasAsistencias();
+    List<AlumnoAsistenciasDTO> findAlumnosConMasAsistencias();
 }

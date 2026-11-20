@@ -69,14 +69,17 @@ public class EncargadoSucursalServiceImpl implements IEncargadoSucursalService {
         return sucursal;
     }
 
-    private void validarAsignacionUnica(Long usuarioId, Long sucursalId, String turno, Long encargadoSucursalId) {
-        // Verificar que el usuario no esté ya asignado a esta sucursal con este turno
-        if (encargadoSucursalRepository.existsUsuarioAsignadoSucursalTurno(usuarioId, sucursalId, turno, encargadoSucursalId)) {
+    private void validarAsignacionUnica(Long usuarioId, Long sucursalId, String turno, EncargadoSucursal.EncargadoSucursalId idExcluir) {
+        Long excluirSucursal = idExcluir != null ? idExcluir.getIdSucursal() : -1L;
+        Long excluirEncargado = idExcluir != null ? idExcluir.getIdEncargado() : -1L;
+
+        if (Boolean.TRUE.equals(encargadoSucursalRepository.existsUsuarioAsignadoSucursalTurno(
+                usuarioId, sucursalId, turno, excluirSucursal, excluirEncargado))) {
             throw new RuntimeException("El usuario ya está asignado como encargado de esta sucursal en el turno " + turno);
         }
 
-        // Verificar que la sucursal no tenga ya un encargado activo para este turno
-        if (encargadoSucursalRepository.existsSucursalConEncargadoTurno(sucursalId, turno, encargadoSucursalId)) {
+        if (Boolean.TRUE.equals(encargadoSucursalRepository.existsSucursalConEncargadoTurno(
+                sucursalId, turno, excluirSucursal, excluirEncargado))) {
             throw new RuntimeException("La sucursal ya tiene un encargado activo para el turno " + turno);
         }
     }
@@ -84,27 +87,28 @@ public class EncargadoSucursalServiceImpl implements IEncargadoSucursalService {
     // crud logico
     @Override
     public EncargadoSucursal create(EncargadoSucursal encargadoSucursal) {
-        // Validar turno
         validarTurno(encargadoSucursal.getTurno());
 
-        // Validar usuario (encargado)
-        Long usuarioId = encargadoSucursal.getUser() != null ?
-                encargadoSucursal.getUser().getId() : null;
+        Long usuarioId = encargadoSucursal.getUser() != null ? encargadoSucursal.getUser().getId() : null;
         Usuario usuario = validarUsuario(usuarioId);
 
-        // Validar sucursal
-        Long sucursalId = encargadoSucursal.getSucursal() != null ?
-                encargadoSucursal.getSucursal().getId() : null;
+        Long sucursalId = encargadoSucursal.getSucursal() != null ? encargadoSucursal.getSucursal().getId() : null;
         Sucursal sucursal = validarSucursal(sucursalId);
 
-        // Validar asignación única
+        // Si ya existe esa clave compuesta, no se puede crear otra
+        EncargadoSucursal.EncargadoSucursalId id =
+                new EncargadoSucursal.EncargadoSucursalId(sucursalId, usuarioId);
+        if (encargadoSucursalRepository.existsById(id)) {
+            throw new RuntimeException("Ya existe una asignación de este usuario a esta sucursal");
+        }
+
         validarAsignacionUnica(usuarioId, sucursalId, encargadoSucursal.getTurno(), null);
 
-        // Si no se especifica fecha de asignación, usar la actual
         if (encargadoSucursal.getFechAsignacion() == null) {
             encargadoSucursal.setFechAsignacion(LocalDate.now());
         }
 
+        encargadoSucursal.setId(id);
         encargadoSucursal.setUser(usuario);
         encargadoSucursal.setSucursal(sucursal);
 
@@ -112,91 +116,63 @@ public class EncargadoSucursalServiceImpl implements IEncargadoSucursalService {
     }
 
     @Override
-    public EncargadoSucursal update(Long id, EncargadoSucursal encargadoSucursalActualizado) {
-        EncargadoSucursal encargadoSucursalExistente = encargadoSucursalRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Asignación no encontrada con ID: " + id));
+    public EncargadoSucursal update(EncargadoSucursal.EncargadoSucursalId id, EncargadoSucursal encargadoActualizado) {
+        EncargadoSucursal existente = encargadoSucursalRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException(
+                        "Asignación no encontrada con sucursal: " + id.getIdSucursal()
+                                + " y encargado: " + id.getIdEncargado()));
 
-        // Validar turno
-        validarTurno(encargadoSucursalActualizado.getTurno());
+        validarTurno(encargadoActualizado.getTurno());
 
-        // Si se cambia el usuario, validar que exista y esté activo
-        Long nuevoUsuarioId = encargadoSucursalActualizado.getUser() != null ?
-                encargadoSucursalActualizado.getUser().getId() : null;
-        Long usuarioActualId = encargadoSucursalExistente.getUser().getId();
+        // Si queda activa, validar que no choque con otras asignaciones activas
+        boolean quedaActivo = encargadoActualizado.getActivo() != null
+                ? encargadoActualizado.getActivo()
+                : existente.getActivo();
 
-        if (nuevoUsuarioId != null && !nuevoUsuarioId.equals(usuarioActualId)) {
-            Usuario usuario = validarUsuario(nuevoUsuarioId);
-
-            // Verificar que el nuevo usuario no esté ya asignado a esta sucursal con este turno
-            Long sucursalId = encargadoSucursalActualizado.getSucursal() != null &&
-                    encargadoSucursalActualizado.getSucursal().getId() != null ?
-                    encargadoSucursalActualizado.getSucursal().getId() :
-                    encargadoSucursalExistente.getSucursal().getId();
-
-            validarAsignacionUnica(nuevoUsuarioId, sucursalId, encargadoSucursalActualizado.getTurno(), id);
-
-            encargadoSucursalExistente.setUser(usuario);
+        if (quedaActivo) {
+            validarAsignacionUnica(id.getIdEncargado(), id.getIdSucursal(),
+                    encargadoActualizado.getTurno(), id);
         }
 
-        // Si se cambia la sucursal, validar que exista y esté activa
-        Long nuevaSucursalId = encargadoSucursalActualizado.getSucursal() != null ?
-                encargadoSucursalActualizado.getSucursal().getId() : null;
-        Long sucursalActualId = encargadoSucursalExistente.getSucursal().getId();
+        existente.setTurno(encargadoActualizado.getTurno());
 
-        if (nuevaSucursalId != null && !nuevaSucursalId.equals(sucursalActualId)) {
-            Sucursal sucursal = validarSucursal(nuevaSucursalId);
-
-            // Verificar que la nueva sucursal no tenga ya un encargado activo para este turno
-            validarAsignacionUnica(
-                    encargadoSucursalExistente.getUser().getId(),
-                    nuevaSucursalId,
-                    encargadoSucursalActualizado.getTurno(),
-                    id
-            );
-
-            encargadoSucursalExistente.setSucursal(sucursal);
-        } else {
-            // Verificar que la sucursal no tenga ya un encargado activo para este turno
-            validarAsignacionUnica(
-                    encargadoSucursalExistente.getUser().getId(),
-                    sucursalActualId,
-                    encargadoSucursalActualizado.getTurno(),
-                    id
-            );
+        if (encargadoActualizado.getFechAsignacion() != null) {
+            existente.setFechAsignacion(encargadoActualizado.getFechAsignacion());
+        }
+        if (encargadoActualizado.getActivo() != null) {
+            existente.setActivo(encargadoActualizado.getActivo());
         }
 
-        encargadoSucursalExistente.setTurno(encargadoSucursalActualizado.getTurno());
-        encargadoSucursalExistente.setFechAsignacion(encargadoSucursalActualizado.getFechAsignacion());
-        encargadoSucursalExistente.setActivo(encargadoSucursalActualizado.getActivo());
+        return encargadoSucursalRepository.save(existente);
+    }
 
-        return encargadoSucursalRepository.save(encargadoSucursalExistente);
+
+    @Override
+    public void deleteLogical(EncargadoSucursal.EncargadoSucursalId id) {
+        EncargadoSucursal e = encargadoSucursalRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Asignación no encontrada"));
+        e.setActivo(false);
+        encargadoSucursalRepository.save(e);
     }
 
     @Override
-    public void deleteLogical(Long id) {
-        EncargadoSucursal encargadoSucursal = encargadoSucursalRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Asignación no encontrada con ID: " + id));
-
-        encargadoSucursal.setActivo(false);
-        encargadoSucursalRepository.save(encargadoSucursal);
-    }
-
-    @Override
-    public EncargadoSucursal findById(Long id) {
+    public EncargadoSucursal findById(EncargadoSucursal.EncargadoSucursalId id) {
         return encargadoSucursalRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Asignación no encontrada con ID: " + id));
+                .orElseThrow(() -> new RuntimeException("Asignación no encontrada"));
     }
 
     @Override
-    public EncargadoSucursal findByIdWithUsuarioAndSucursal(Long id) {
-        return encargadoSucursalRepository.findByIdWithUsuarioAndSucursal(id)
-                .orElseThrow(() -> new RuntimeException("Asignación no encontrada con ID: " + id));
+    public EncargadoSucursal findByIdWithUsuarioAndSucursal(EncargadoSucursal.EncargadoSucursalId id) {
+        return encargadoSucursalRepository
+                .findByIdWithUsuarioAndSucursal(id.getIdSucursal(), id.getIdEncargado())
+                .orElseThrow(() -> new RuntimeException("Asignación no encontrada"));
     }
 
     @Override
-    public EncargadoSucursal findByIdWithAllRelations(Long id) {
-        return encargadoSucursalRepository.findByIdWithAllRelations(id)
-                .orElseThrow(() -> new RuntimeException("Asignación no encontrada con ID: " + id));
+    public EncargadoSucursal findByIdWithAllRelations(EncargadoSucursal.EncargadoSucursalId id) {
+        return encargadoSucursalRepository
+                .findByIdWithAllRelations(id.getIdSucursal(), id.getIdEncargado())
+                .orElseThrow(() -> new RuntimeException("Asignación no encontrada"));
     }
 
     @Override
@@ -269,22 +245,22 @@ public class EncargadoSucursalServiceImpl implements IEncargadoSucursalService {
     // ============================================================
 
     @Override
-    public boolean existsById(Long id) {
+    public boolean existsById(EncargadoSucursal.EncargadoSucursalId id) {
         return encargadoSucursalRepository.existsById(id);
     }
 
     @Override
-    public boolean isActivo(Long id) {
-        Boolean activo = encargadoSucursalRepository.isRegistroActivo(id);
+    public boolean isActivo(EncargadoSucursal.EncargadoSucursalId id) {
+        Boolean activo = encargadoSucursalRepository.isRegistroActivo(id.getIdSucursal(), id.getIdEncargado());
         if (activo == null) {
-            throw new RuntimeException("Asignación no encontrada con ID: " + id);
+            throw new RuntimeException("Asignación no encontrada");
         }
         return activo;
     }
 
     @Override
     public boolean existsUsuarioAsignadoSucursalTurno(Long usuarioId, Long sucursalId, String turno) {
-        return encargadoSucursalRepository.existsUsuarioAsignadoSucursalTurno(usuarioId, sucursalId, turno, null);
+        return encargadoSucursalRepository.existsUsuarioAsignadoSucursalTurno(usuarioId, sucursalId, turno, -1L, -1L);
     }
 
     // ============================================================

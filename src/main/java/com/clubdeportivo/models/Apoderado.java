@@ -22,6 +22,15 @@ public class Apoderado {
     @Column(name = "id_apoderado")
     private Long id;
 
+    @Column(name = "nombre", nullable = false, length = 50)
+    private String nombre;
+
+    @Column(name = "apellido", nullable = false, length = 50)
+    private String apellido;
+
+    @Column(name = "rut", nullable = false, length = 12, unique = true)
+    private String rut;
+
     @Column(name = "parentesco", nullable = false, length = 30)
     private String parentesco;
 
@@ -32,4 +41,8 @@ public class Apoderado {
     @ManyToMany(mappedBy = "apoderados", fetch = FetchType.LAZY)
     @Builder.Default
     private Set<Alumno> alumnos = new HashSet<>();
+
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "id_usuario", unique = true, nullable = false)
+    private Usuario usuario;
 }

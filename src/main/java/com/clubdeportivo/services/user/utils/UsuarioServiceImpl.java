@@ -1,6 +1,7 @@
 package com.clubdeportivo.services.user.utils;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -62,41 +63,24 @@ public class UsuarioServiceImpl implements IUsuarioService {
             usuario.setClubes(clubesGestionados);
         }
 
-        // asignamos el rol al usuario
-        Set<Rol> rolesGestionados = new HashSet<>();
-
-        // si el usuario ya tiene roles, lo gestionamos
+        // Si el usuario se les asigno un rol anteriormente se conserva en caso contrario se crea sin rol
         if (usuario.getRoles() != null && !usuario.getRoles().isEmpty()) {
+            Set<Rol> rolesGestionados = new HashSet<>();
             for (Rol rol : usuario.getRoles()) {
                 if (rol.getId() != null) {
-                    // buscamos el rol existente en la base de datos
                     Rol rolExistente = rolRepository.findById(rol.getId())
                             .orElseThrow(() -> new RuntimeException("Rol no encontrado con el ID: " + rol.getId()));
                     rolesGestionados.add(rolExistente);
-                } else {
-                    // si el rol no tiene ID, buscamos por nombre o lanzamos el error
-                    if (rol.getTipoRol() != null) {
-                        Rol rolExistente = rolRepository.findByTipoRol(rol.getTipoRol())
-                                .orElseThrow(() -> new RuntimeException("Rol no encontrado: " + rol.getTipoRol()));
-                        rolesGestionados.add(rolExistente);
-                    } else {
-                        throw new RuntimeException("El rol no tiene ID ni nombre válido");
-                    }
+                } else if (rol.getTipoRol() != null) {
+                    Rol rolExistente = rolRepository.findByTipoRol(rol.getTipoRol())
+                            .orElseThrow(() -> new RuntimeException("Rol no encontrado: " + rol.getTipoRol()));
+                    rolesGestionados.add(rolExistente);
                 }
             }
+            usuario.setRoles(rolesGestionados);
+        } else {
+            usuario.setRoles(new HashSet<>()); // Usuario sin roles por defecto
         }
-
-        // por defecto asignamos siempre el rol de usuario (para pruebas)
-        boolean tieneRolUser = rolesGestionados.stream()
-                .anyMatch(r -> r.getId() != null && r.getId() == 2L);
-
-        if (!tieneRolUser) {
-            Rol rolUser = rolRepository.findById(2L)
-                    .orElseThrow(() -> new RuntimeException("Rol USER (ID 2) no encontrado"));
-            rolesGestionados.add(rolUser);
-        }
-
-        usuario.setRoles(rolesGestionados);
 
         Usuario saved = usuarioRepository.save(usuario);
         log.info("User created successfully with id: {}", saved.getId());
@@ -205,5 +189,22 @@ public class UsuarioServiceImpl implements IUsuarioService {
         usuarioRepository.save(user);
         
         log.info("User deactivated successfully with id: {}", id);
+    }
+
+    @Override
+    public Usuario asignarRoles(Long id, List<Long> rolesId) {
+        Usuario usuario = usuarioRepository.findById(id)
+            .orElseThrow(() -> new RuntimeException("Usuario no encontrado"));
+
+        Set<Rol> roles = new HashSet<>();
+        for (Long rolId : rolesId) {
+            Rol rol = rolRepository.findById(rolId)
+                .orElseThrow(() -> new RuntimeException("Rol no encontrado: " + rolId));
+
+            roles.add(rol);
+        }
+
+        usuario.setRoles(roles);
+        return usuarioRepository.save(usuario);
     }
 }

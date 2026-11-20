@@ -14,12 +14,12 @@ public interface IEncargadoSucursalService {
     /**
      * Actualizar una asignación existente
      */
-    EncargadoSucursal update(Long id, EncargadoSucursal encargadoSucursalActualizado);
+    EncargadoSucursal update(EncargadoSucursal.EncargadoSucursalId id, EncargadoSucursal encargadoActualizado);
 
     /**
      * Desactivar una asignación (borrado lógico)
      */
-    void deleteLogical(Long id);
+    void deleteLogical(EncargadoSucursal.EncargadoSucursalId id);
 
     // ============================================================
     // BÚSQUEDAS
@@ -28,17 +28,17 @@ public interface IEncargadoSucursalService {
     /**
      * Buscar asignación por ID
      */
-    EncargadoSucursal findById(Long id);
+    EncargadoSucursal findById(EncargadoSucursal.EncargadoSucursalId id);
 
     /**
      * Buscar asignación por ID con su usuario y sucursal
      */
-    EncargadoSucursal findByIdWithUsuarioAndSucursal(Long id);
+    EncargadoSucursal findByIdWithUsuarioAndSucursal(EncargadoSucursal.EncargadoSucursalId id);
 
     /**
      * Buscar asignación por ID con todas sus relaciones
      */
-    EncargadoSucursal findByIdWithAllRelations(Long id);
+    EncargadoSucursal findByIdWithAllRelations(EncargadoSucursal.EncargadoSucursalId id);
 
     /**
      * Buscar todas las asignaciones
@@ -112,12 +112,12 @@ public interface IEncargadoSucursalService {
     /**
      * Verificar si una asignación existe
      */
-    boolean existsById(Long id);
+    boolean existsById(EncargadoSucursal.EncargadoSucursalId id);
 
     /**
      * Verificar si una asignación está activa
      */
-    boolean isActivo(Long id);
+    boolean isActivo(EncargadoSucursal.EncargadoSucursalId id);
 
     /**
      * Verificar si un usuario ya está asignado a una sucursal con un turno específico

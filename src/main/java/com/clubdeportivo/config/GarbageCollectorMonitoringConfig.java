@@ -55,7 +55,7 @@ public class GarbageCollectorMonitoringConfig {
                                     gcInfo.getMemoryUsageAfterGc().values().stream().mapToLong(mu -> mu.getUsed() / 1024 / 1024).sum()
                                 );
                             } else {
-                                log.debug("📊 GC: {} - Duración: {}ms, Acción: {}",
+                                log.debug("GC: {} - Duración: {}ms, Acción: {}",
                                     gcName, duration, gcAction);
                             }
                         }
@@ -63,13 +63,13 @@ public class GarbageCollectorMonitoringConfig {
                 }, null, null);
             }
         }
-        log.info("✅ Monitoreo de Garbage Collector registrado");
+        log.info("Monitoreo de Garbage Collector registrado");
     }
 
     @Scheduled(fixedDelay = 60000)
     public void logGCStatistics() {
         if(!gcCounts.isEmpty()) {
-            log.info("📊 Estadísticas de Garbage Collector:");
+            log.info("Estadísticas de Garbage Collector:");
             for(Map.Entry<String, Long> entry: gcCounts.entrySet()) {
                 String gcName = entry.getKey();
                 long count = entry.getValue();
@@ -85,6 +85,6 @@ public class GarbageCollectorMonitoringConfig {
         long usedMemory = (runtime.totalMemory() - runtime.freeMemory()) / 1024 / 1024;
         long maxMemory = runtime.maxMemory() / 1024 / 1024;
 
-        log.info("💾 Memoria actual: {}MB / {}MB usado ({}%)", usedMemory, maxMemory, (usedMemory * 100 / maxMemory));
+        log.info("Memoria actual: {}MB / {}MB usado ({}%)", usedMemory, maxMemory, (usedMemory * 100 / maxMemory));
     }
 }

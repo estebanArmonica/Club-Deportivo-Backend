@@ -16,6 +16,11 @@ public interface IApoderadoRepository extends JpaRepository<Apoderado, Long> {
     // buscamos un apoderado por contacto (telefono o email)
     Optional<Apoderado> findByContacto(String contacto);
 
+    // verificamos que el usuario exista
+    Boolean existsByUsuarioId(Long usuarioId);
+
+    Boolean existsByRut(String rut);
+
     // buscamos un apoderado por parentesco
     List<Apoderado> findByParentesco(String parentesco);
     List<Apoderado> findAllByOrderByParentescoAsc();
@@ -35,11 +40,11 @@ public interface IApoderadoRepository extends JpaRepository<Apoderado, Long> {
     List<Apoderado> findApoderadosByAlumnoRut(@Param("rut") String rut);
 
     // buscamos apoderados con sus alumnos (asi evitamos n+1)
-    @Query("SELECT ap FROM Apoderado ap LEFT JOIN FETCH ap.alumnos a WHERE a.id = :id")
+    @Query("SELECT ap FROM Apoderado ap LEFT JOIN FETCH ap.alumnos WHERE ap.id = :id")
     Optional<Apoderado> findByIdWithAlumnos(@Param("id") Long id);
 
     // buscamos todos los apoderados con sus alumnos
-    @Query("SELECT ap FROM Apoderado ap LEFT JOIN FETCH ap.alumnos")
+    @Query("SELECT DISTINCT ap FROM Apoderado ap LEFT JOIN FETCH ap.alumnos")
     List<Apoderado> findAllWithAlumnos();
 
     // buscamos apoderados que tienen alumnos en un grupo especifico
@@ -65,12 +70,10 @@ public interface IApoderadoRepository extends JpaRepository<Apoderado, Long> {
     List<Object[]> countApoderadosByParentesco();
 
     // buscamos apoderados con más alumnos a cargo
-    @Query("SELECT ap, COUNT(ap) AS totalAlumnos "+
-           "FROM Apoderado ap " +
-           "JOIN ap.alumnos a " +
-           "GROUP BY ap.id " +
-           "ORDER BY totalAlumnos DESC"
-    )
+    @Query("SELECT ap, COUNT(a) AS totalAlumnos " +
+       "FROM Apoderado ap JOIN ap.alumnos a " +
+       "GROUP BY ap " +
+       "ORDER BY totalAlumnos DESC")
     List<Object[]> findApoderadosConMasAlumnos();
 
     // ========================================================================================================================================

@@ -1,5 +1,8 @@
 package com.clubdeportivo.controllers;
 
+import com.clubdeportivo.dtos.user.UsuarioDTO;
+import com.clubdeportivo.dtos.user.UsuarioUpdateDTO;
+
 import com.clubdeportivo.models.Usuario;
 import com.clubdeportivo.services.user.IUsuarioService;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -14,6 +17,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 @Slf4j
@@ -26,18 +30,30 @@ public class UsuarioController {
 
     // Metodo POST
     @PostMapping("/create-user")
-    public ResponseEntity<Usuario> create(@Valid @RequestBody Usuario usuario) {
-        // si no se envía createdAt, se asigna la fecha actual
-        if (usuario.getCreatedAt() == null) {
-            usuario.setCreatedAt(LocalDateTime.now());
-        }
+    public ResponseEntity<Usuario> create(@Valid @RequestBody UsuarioDTO userDto) {
+        Usuario usuario = new Usuario();
+        usuario.setNombre(userDto.getNombre());
+        usuario.setApellido(userDto.getApellido());
+        usuario.setEmail(userDto.getEmail());
+        usuario.setPassword(userDto.getPassword());
+        usuario.setFechNacimiento(userDto.getFechNacimiento());
+        usuario.setTelefono(userDto.getTelefono());
+        usuario.setIsActive(userDto.getActivo() != null ? userDto.getActivo() : true);
+        usuario.setCreatedAt(LocalDateTime.now());
+
         Usuario created = usuarioService.createUser(usuario);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     // Metodo PUT
     @PutMapping("/update-user/{id}")
-    public ResponseEntity<Usuario> update(@PathVariable Long id, @Valid @RequestBody Usuario usuario) {
+    public ResponseEntity<Usuario> update(@PathVariable Long id, @Valid @RequestBody UsuarioUpdateDTO usuarioDto) {
+        Usuario usuario = new Usuario();
+        usuario.setNombre(usuarioDto.getNombre());
+        usuario.setApellido(usuarioDto.getApellido());
+        usuario.setEmail(usuarioDto.getEmail());
+        usuario.setIsActive(usuarioDto.getActivo());
+
         Usuario updated = usuarioService.updateUser(id, usuario);
         return ResponseEntity.ok(updated);
     }
@@ -90,6 +106,12 @@ public class UsuarioController {
     public ResponseEntity<Void> deactivate(@PathVariable Long id) {
         usuarioService.deactivateUser(id);
         return ResponseEntity.ok().build();
+    }
+
+    @PatchMapping("/{id}/roles")
+    public ResponseEntity<Usuario> asignarRoles(@PathVariable Long id, @RequestBody List<Long> rolesId) {
+        Usuario updatedRoles = usuarioService.asignarRoles(id, rolesId);
+        return ResponseEntity.ok(updatedRoles);
     }
 
     // Validaciones

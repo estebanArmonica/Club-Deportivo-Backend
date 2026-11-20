@@ -14,6 +14,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
+import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -32,11 +33,13 @@ public class Alumno {
     @Column(name = "id_alumno")
     private Long id;
 
+    /* 
     @Column(name = "nombre", nullable = false, length = 35)
     private String nombre;
-
+    
     @Column(name = "apellido", nullable = false, length = 35)
     private String apellido;
+    */
 
     @Column(name = "fech_nacimiento", nullable = false)
     private LocalDate fechNacimiento;
@@ -59,4 +62,8 @@ public class Alumno {
             , inverseJoinColumns = @JoinColumn(name = "apoderado_id", referencedColumnName = "id_apoderado"))
     @Builder.Default
     private Set<Apoderado> apoderados = new HashSet<>();
+
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "id_usuario", unique = true, nullable = false)
+    private Usuario usuario;
 }

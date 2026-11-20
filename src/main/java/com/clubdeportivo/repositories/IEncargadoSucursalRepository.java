@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface IEncargadoSucursalRepository extends JpaRepository<EncargadoSucursal, Long> {
+public interface IEncargadoSucursalRepository extends JpaRepository<EncargadoSucursal, EncargadoSucursal.EncargadoSucursalId> {
     // ============================================================
     // BÚSQUEDAS BÁSICAS
     // ============================================================
@@ -216,18 +216,19 @@ public interface IEncargadoSucursalRepository extends JpaRepository<EncargadoSuc
     /**
      * Buscar registro por ID con su usuario y sucursal (evita N+1)
      */
-    @Query("SELECT e FROM EncargadoSucursal e LEFT JOIN FETCH e.user LEFT JOIN FETCH e.sucursal WHERE e.id = :id")
-    Optional<EncargadoSucursal> findByIdWithUsuarioAndSucursal(@Param("id") Long id);
+    @Query("SELECT e FROM EncargadoSucursal e LEFT JOIN FETCH e.user LEFT JOIN FETCH e.sucursal " +
+       "WHERE e.id.idSucursal = :idSucursal AND e.id.idEncargado = :idEncargado")
+    Optional<EncargadoSucursal> findByIdWithUsuarioAndSucursal(@Param("idSucursal") Long idSucursal, @Param("idEncargado") Long idEncargado);
 
     /**
      * Buscar registro por ID con todas sus relaciones (usuario, sucursal, club)
      */
     @Query("SELECT e FROM EncargadoSucursal e " +
-            "LEFT JOIN FETCH e.user " +
-            "LEFT JOIN FETCH e.sucursal s " +
-            "LEFT JOIN FETCH s.club " +
-            "WHERE e.id = :id")
-    Optional<EncargadoSucursal> findByIdWithAllRelations(@Param("id") Long id);
+       "LEFT JOIN FETCH e.user " +
+       "LEFT JOIN FETCH e.sucursal s " +
+       "LEFT JOIN FETCH s.club " +
+       "WHERE e.id.idSucursal = :idSucursal AND e.id.idEncargado = :idEncargado")
+    Optional<EncargadoSucursal> findByIdWithAllRelations(@Param("idSucursal") Long idSucursal, @Param("idEncargado") Long idEncargado);
 
     /**
      * Buscar todos los registros con su usuario y sucursal
@@ -317,23 +318,25 @@ public interface IEncargadoSucursalRepository extends JpaRepository<EncargadoSuc
     /**
      * Verificar si un registro está activo
      */
-    @Query("SELECT e.activo FROM EncargadoSucursal e WHERE e.id = :id")
-    Boolean isRegistroActivo(@Param("id") Long id);
+    @Query("SELECT e.activo FROM EncargadoSucursal e " +
+       "WHERE e.id.idSucursal = :idSucursal AND e.id.idEncargado = :idEncargado")
+    Boolean isRegistroActivo(@Param("idSucursal") Long idSucursal, @Param("idEncargado") Long idEncargado);
 
     /**
      * Verificar si un usuario ya está asignado a una sucursal con un turno específico
      */
     @Query("SELECT CASE WHEN COUNT(e) > 0 THEN true ELSE false END " +
-            "FROM EncargadoSucursal e " +
-            "WHERE e.user.id = :usuarioId " +
-            "AND e.sucursal.id = :sucursalId " +
-            "AND e.turno = :turno " +
-            "AND e.activo = true " +
-            "AND e.id != :id")
+       "FROM EncargadoSucursal e " +
+       "WHERE e.id.idEncargado = :usuarioId " +
+       "AND e.id.idSucursal = :sucursalId " +
+       "AND e.turno = :turno " +
+       "AND e.activo = true " +
+       "AND NOT (e.id.idSucursal = :excluirSucursalId AND e.id.idEncargado = :excluirEncargadoId)")
     Boolean existsUsuarioAsignadoSucursalTurno(@Param("usuarioId") Long usuarioId,
-                                               @Param("sucursalId") Long sucursalId,
-                                               @Param("turno") String turno,
-                                               @Param("id") Long id);
+                                           @Param("sucursalId") Long sucursalId,
+                                           @Param("turno") String turno,
+                                           @Param("excluirSucursalId") Long excluirSucursalId,
+                                           @Param("excluirEncargadoId") Long excluirEncargadoId);
 
     /**
      * Verificar si un usuario ya está asignado a una sucursal (sin importar turno)
@@ -352,12 +355,13 @@ public interface IEncargadoSucursalRepository extends JpaRepository<EncargadoSuc
      * Verificar si una sucursal ya tiene un encargado activo para un turno específico
      */
     @Query("SELECT CASE WHEN COUNT(e) > 0 THEN true ELSE false END " +
-            "FROM EncargadoSucursal e " +
-            "WHERE e.sucursal.id = :sucursalId " +
-            "AND e.turno = :turno " +
-            "AND e.activo = true " +
-            "AND e.id != :id")
+       "FROM EncargadoSucursal e " +
+       "WHERE e.id.idSucursal = :sucursalId " +
+       "AND e.turno = :turno " +
+       "AND e.activo = true " +
+       "AND NOT (e.id.idSucursal = :excluirSucursalId AND e.id.idEncargado = :excluirEncargadoId)")
     Boolean existsSucursalConEncargadoTurno(@Param("sucursalId") Long sucursalId,
-                                            @Param("turno") String turno,
-                                            @Param("id") Long id);
+                                        @Param("turno") String turno,
+                                        @Param("excluirSucursalId") Long excluirSucursalId,
+                                        @Param("excluirEncargadoId") Long excluirEncargadoId);
 }

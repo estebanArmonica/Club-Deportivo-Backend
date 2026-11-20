@@ -1,9 +1,15 @@
 package com.clubdeportivo.services.alumno.impl;
 
+import com.clubdeportivo.dtos.alumno.AlumnoAsistenciasDTO;
+import com.clubdeportivo.dtos.alumno.AlumnoRequestDTO;
+import com.clubdeportivo.errors.ConflictException;
+import com.clubdeportivo.errors.ResourceNotFoundException;
 import com.clubdeportivo.models.Alumno;
 import com.clubdeportivo.models.Apoderado;
+import com.clubdeportivo.models.Usuario;
 import com.clubdeportivo.repositories.IAlumnoRepository;
 import com.clubdeportivo.repositories.IApoderadoRepository;
+import com.clubdeportivo.repositories.IUsuarioRepository;
 import com.clubdeportivo.services.alumno.IAlumnoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -15,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.Period;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -24,6 +32,18 @@ public class AlumnoServiceImpl implements IAlumnoService {
 
     private final IAlumnoRepository alumnoRepository;
     private final IApoderadoRepository apoderadoRepository;
+    private final IUsuarioRepository usuarioRepository;
+
+    private Set<Apoderado> resolverApoderados(Set<Long> ids) {
+        return ids.stream().map(id -> apoderadoRepository.findById(id)
+            .orElseThrow(() -> new ResourceNotFoundException("Apoderado no encontrado con ID: " + id)))
+            .collect(Collectors.toSet());
+    }
+
+    private Usuario resolverUsuario(Long idUsuario) {
+        return usuarioRepository.findById(idUsuario)
+                .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado con ID: " + idUsuario));
+    }
 
     // realizamos validaciones privadas
     private void validarRut(String rut) {
@@ -34,18 +54,6 @@ public class AlumnoServiceImpl implements IAlumnoService {
         // realizamos una validación básica del rut chileno
         if(!rut.matches("^\\d{1,2}\\.?\\d{3}\\.?\\d{3}-[\\dkK]$") && !rut.matches("^\\d{7,8}-[\\dkK]$")){
             throw new RuntimeException("El formato del RUT no es válido");
-        }
-    }
-
-    private void validarNombre(String nombre) {
-        if (nombre == null || nombre.trim().isEmpty()) {
-            throw new RuntimeException("El nombre es obligatorio");
-        }
-    }
-
-    private void validarApellido(String apellido) {
-        if (apellido == null || apellido.trim().isEmpty()) {
-            throw new RuntimeException("El apellido es obligatorio");
         }
     }
 
@@ -83,77 +91,48 @@ public class AlumnoServiceImpl implements IAlumnoService {
 
     // crud de logica de negocio
     @Override
-    public Alumno create(Alumno alumno) {
-        // validamos el rut
-        validarRut(alumno.getRut());
+    public Alumno create(AlumnoRequestDTO request) {
+        validarRut(request.rut());
 
-        // validamos que el rut ingresado no exista
-        if(alumnoRepository.existsByRut(alumno.getRut())) {
-            throw new RuntimeException("Ya existe un alumno con el RUT: " + alumno.getRut());
+        if (alumnoRepository.existsByRut(request.rut())) {
+            throw new ConflictException("Ya existe un alumno con el RUT: " + request.rut());
         }
 
-        // validamos el nombre
-        validarNombre(alumno.getNombre());
+        validarFechaNacimiento(request.fechNacimiento());
 
-        // validamos el apellido
-        validarApellido(alumno.getApellido());
-
-        // validamos la fecha de nacimiento
-        validarFechaNacimiento(alumno.getFechNacimiento());
-
-        // validamos el apoderado del alumno
-        validarApoderados(alumno);
-
-        // en caso de que no se especifique la fecha de inscripcion, usamos la actual
-        if(alumno.getFechInscripcion() == null){
-            alumno.setFechInscripcion(LocalDate.now());
+        Alumno alumno = new Alumno();
+        alumno.setRut(request.rut());
+        alumno.setFechNacimiento(request.fechNacimiento());
+        alumno.setSaludObservaciones(request.saludObservaciones() != null ? request.saludObservaciones() : "");
+        alumno.setFechInscripcion(request.fechInscripcion() != null ? request.fechInscripcion() : LocalDate.now());
+        alumno.setActivo(request.activo() != null ? request.activo() : true);
+        alumno.setApoderados(resolverApoderados(request.apoderadosIds()));
+        if (request.idUsuario() != null) {
+            alumno.setUsuario(resolverUsuario(request.idUsuario()));
         }
-
-        // validamos las observaciones
-        if(alumno.getSaludObservaciones() == null) {
-            alumno.setSaludObservaciones("");
-        }
-
         return alumnoRepository.save(alumno);
     }
 
     @Override
-    public Alumno update(Long id, Alumno alumnoActualizado) {
-        Alumno alumnoExistente = alumnoRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Alumno no encontrado con ID: " + id));
+    public Alumno update(Long id, AlumnoRequestDTO request) {
+        Alumno existente = alumnoRepository.findById(id)
+            .orElseThrow(() -> new ResourceNotFoundException("Alumno no encontrado con ID: " + id));
 
-        // validamos el RUT
-        validarRut(alumnoActualizado.getRut());
-
-        // validamos que el rut no exista en otro alumno
-        if(!alumnoExistente.getRut().equals(alumnoActualizado.getRut()) && alumnoRepository.existsByRut(alumnoActualizado.getRut())) {
-            throw new RuntimeException("Ya existe otro alumno con el RUT: " + alumnoActualizado.getRut());
+        validarRut(request.rut());
+        if (!existente.getRut().equals(request.rut()) && alumnoRepository.existsByRut(request.rut())) {
+            throw new ConflictException("Ya existe otro alumno con el RUT: " + request.rut());
         }
+        validarFechaNacimiento(request.fechNacimiento());
 
-        // validamos el nombre
-        validarNombre(alumnoActualizado.getNombre());
+        existente.setRut(request.rut());
+        existente.setFechNacimiento(request.fechNacimiento());
+        existente.setSaludObservaciones(request.saludObservaciones());
+        if (request.fechInscripcion() != null) existente.setFechInscripcion(request.fechInscripcion());
+        if (request.activo() != null) existente.setActivo(request.activo());
+        existente.setApoderados(resolverApoderados(request.apoderadosIds()));
+        if (request.idUsuario() != null) existente.setUsuario(resolverUsuario(request.idUsuario()));
 
-        // validamos el apellido
-        validarApellido(alumnoActualizado.getApellido());
-
-        // validamos la fecha de nacimiento
-        validarFechaNacimiento(alumnoActualizado.getFechNacimiento());
-
-        // validamos el apoderado
-        if(alumnoActualizado.getApoderados() != null){
-            validarApoderados(alumnoActualizado);
-            alumnoExistente.setApoderados(alumnoActualizado.getApoderados());
-        }
-
-        // actualizamos los campos
-        alumnoExistente.setNombre(alumnoActualizado.getNombre());
-        alumnoExistente.setApellido(alumnoActualizado.getApellido());
-        alumnoExistente.setRut(alumnoActualizado.getRut());
-        alumnoExistente.setFechNacimiento(alumnoActualizado.getFechNacimiento());
-        alumnoExistente.setSaludObservaciones(alumnoActualizado.getSaludObservaciones());
-        alumnoExistente.setActivo(alumnoActualizado.getActivo());
-
-        return alumnoRepository.save(alumnoExistente);
+        return alumnoRepository.save(existente);
     }
 
     @Override
@@ -297,7 +276,12 @@ public class AlumnoServiceImpl implements IAlumnoService {
     }
 
     @Override
-    public List<Object[]> findAlumnosConMasAsistencias() {
-        return alumnoRepository.findAlumnosConMasAsistencias();
+    public List<AlumnoAsistenciasDTO> findAlumnosConMasAsistencias() {
+        return alumnoRepository.findAlumnosConMasAsistencias().stream()
+                .map(row -> {
+                    Alumno a = (Alumno) row[0];
+                    return new AlumnoAsistenciasDTO(a.getId(), a.getUsuario().getNombre() + " " + a.getUsuario().getApellido(), (Long) row[1]);
+                })
+                .toList();
     }
 }
