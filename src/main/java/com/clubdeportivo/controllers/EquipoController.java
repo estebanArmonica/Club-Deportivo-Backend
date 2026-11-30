@@ -1,145 +1,163 @@
 package com.clubdeportivo.controllers;
 
-import com.clubdeportivo.dtos.equipo.EstadisticasEquipoDTO;
-import com.clubdeportivo.models.Equipo;
-import com.clubdeportivo.services.equipo.IEquipoService;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-
+import java.net.URI;
 import java.util.List;
 
-@Slf4j
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import com.clubdeportivo.dtos.equipo.EquipoCapitanDTO;
+import com.clubdeportivo.dtos.equipo.EquipoFiltro;
+import com.clubdeportivo.dtos.equipo.EquipoOpcionDTO;
+import com.clubdeportivo.dtos.equipo.EquipoRequestDTO;
+import com.clubdeportivo.dtos.equipo.EquipoResponseDTO;
+import com.clubdeportivo.dtos.equipo.EstadisticasEquipoDTO;
+import com.clubdeportivo.mappers.equipo.EquipoMapper;
+import com.clubdeportivo.models.Equipo;
+import com.clubdeportivo.services.equipo.IEquipoService;
+
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j 
 @RestController
 @RequestMapping("api/v1/equipos")
-@RequiredArgsConstructor
-@Tag(name = "Equipos", description = "Endpoints for equipos")
+@RequiredArgsConstructor 
+@Tag (name = "Equipos", description = "Endpoints for equipos")
 public class EquipoController {
-
     private final IEquipoService equipoService;
+    private final EquipoMapper equipoMapper;
 
     /**
-     * Logica de CRUD
-     */
+     * ====================================================================
+     * Métodos GET
+     * ====================================================================
+    */
 
-    // GET
-    @GetMapping("/list-all")
-    public ResponseEntity<List<Equipo>> getAll() {
-        return ResponseEntity.ok(equipoService.findAllWithUsuarioAndGrupo());
+    /**
+     * Realiza busquedas con filtros personalizadas y combinadas
+     * @param filtro -> filtros para buscar
+     * @return       -> devuelve un objeto json
+    */
+    @GetMapping
+    public ResponseEntity<List<EquipoResponseDTO>> getAll(EquipoFiltro filtro) {
+        return ResponseEntity.ok(equipoMapper.toResponseList(equipoService.search(filtro)));
     }
 
-    @GetMapping("/list-equipo/{id}")
-    public ResponseEntity<Equipo> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(equipoService.findByIdWithAllRelations(id));
+    /**
+     * Realiza busqueda de un equipo por su identificador único
+     * @param id -> identificador a buscar del equipo
+     * @return   -> devuelve un objeto json
+    */
+    @GetMapping("/{id}")
+    public ResponseEntity<EquipoResponseDTO> getById(@PathVariable Long id) {
+        return ResponseEntity.ok(equipoMapper.toResponse(equipoService.findById(id)));
     }
 
-    @GetMapping("/activos")
-    public ResponseEntity<List<Equipo>> getActivos() {
-        return ResponseEntity.ok(equipoService.findActivosWithUsuarioAndGrupo());
+    /**
+     * realiza busqueda con filtros de equipos activos
+     * @param grupoId   -> buscqueda del grupo
+     * @param capitanId -> busqueda del usuario capitan del equipo
+     * @return          -> devuelve un objeto json
+    */
+    @GetMapping("/opciones")
+    public ResponseEntity<List<EquipoOpcionDTO>> getOpciones(@RequestParam(required = false) Long grupoId, @RequestParam(required = false) Long capitanId) {
+        var filtro = new EquipoFiltro(grupoId, null, null, capitanId, true, null);
+        return ResponseEntity.ok(equipoMapper.toOpcionesList(equipoService.search(filtro)));
     }
 
-    @GetMapping("/buscar")
-    public ResponseEntity<List<Equipo>> search(@RequestParam(required = false) String nombre) {
-        return ResponseEntity.ok(equipoService.searchByNombre(nombre));
+    /**
+     * ====================================================================
+     * Método POST
+     * ====================================================================
+    */
+
+    /**
+     * Creamos un nuevo equpipo 
+     * @param request -> datos necesarios para crear una nueva entidad json del equipo 
+     * @return        -> devuelve un objeto json
+    */
+    @PostMapping
+    public ResponseEntity<EquipoResponseDTO> create(@Valid @RequestBody EquipoRequestDTO request) {
+        Equipo created = equipoService.create(request);
+
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+            .path("/{id}")
+            .buildAndExpand(created.getId())
+        .toUri();
+
+        return ResponseEntity.created(location).body(equipoMapper.toResponse(created));
     }
 
-    @GetMapping("/nombre/{nombre}")
-    public ResponseEntity<Equipo> getByNombre(@PathVariable String nombre) {
-        return ResponseEntity.ok(equipoService.findByNombre(nombre));
+    /**
+     * ====================================================================
+     * Método PUT / PATCH
+     * ====================================================================
+    */
+
+    /**
+     * Actualizamos un equipo correspondiente buscando por su id
+     * @param id      -> identificar a buscar
+     * @param request -> datos opcionales a modificar 
+     * @return        -> devuelve un objeto json
+    */
+    @PutMapping("/{id}")
+    public ResponseEntity<EquipoResponseDTO> update(@PathVariable Long id, @Valid @RequestBody EquipoRequestDTO request) {
+        return ResponseEntity.ok(equipoMapper.toResponse(equipoService.update(id, request)));
     }
 
-    @GetMapping("/grupo/{grupoId}")
-    public ResponseEntity<List<Equipo>> getByGrupo(@PathVariable Long grupoId) {
-        return ResponseEntity.ok(equipoService.findActivosByGrupo(grupoId));
+    /**
+     * cambia el id del capitan
+     * @param id      -> id del usuario capitan
+     * @param request -> cambio de infor
+     * @return        -> devuelve un objeto json
+    */
+    @PatchMapping("/{id}/capitan")
+    public ResponseEntity<EquipoResponseDTO> asignarCapitan(@PathVariable Long id, @Valid @RequestBody EquipoCapitanDTO request) {
+        return ResponseEntity.ok(equipoMapper.toResponse(equipoService.asignarCapitan(id, request.capitanId())));
     }
 
-    @GetMapping("/usuario/{usuarioId}")
-    public ResponseEntity<List<Equipo>> getByUsuario(@PathVariable Long usuarioId) {
-        return ResponseEntity.ok(equipoService.findActivosByUsuario(usuarioId));
-    }
+    /**
+     * ====================================================================
+     * Método DELETE
+     * ====================================================================
+    */
 
-    @GetMapping("/categoria/{categoriaId}")
-    public ResponseEntity<List<Equipo>> getByCategoria(@PathVariable Long categoriaId) {
-        return ResponseEntity.ok(equipoService.findActivosByCategoria(categoriaId));
-    }
-
-    @GetMapping("/sucursal/{sucursalId}")
-    public ResponseEntity<List<Equipo>> getBySucursal(@PathVariable Long sucursalId) {
-        return ResponseEntity.ok(equipoService.findActivosBySucursal(sucursalId));
-    }
-
-    // POST
-    @PostMapping("/create-equipo")
-    public ResponseEntity<Equipo> create(@RequestBody Equipo equipo) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(equipoService.create(equipo));
-    }
-
-    // PUT
-    @PutMapping("/update-equipo/{id}")
-    public ResponseEntity<Equipo> update(@PathVariable Long id, @RequestBody Equipo equipo) {
-        return ResponseEntity.ok(equipoService.update(id, equipo));
-    }
-
-    // PATCH
-    @PatchMapping("/{equipoId}/capitan/{usuarioId}")
-    public ResponseEntity<Equipo> asignarCapitan(@PathVariable Long equipoId,@PathVariable Long usuarioId) {
-        return ResponseEntity.ok(equipoService.asignarCapitan(equipoId, usuarioId));
-    }
-
-    // DELETE
-    @DeleteMapping("/delete-equipo/{id}")
+    /**
+     * Eliminamos un equipo correspondiente
+     * @param id -> identificador del equipo
+     * @return   -> devuelve un objeto json
+    */
+    @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         equipoService.deleteLogical(id);
         return ResponseEntity.noContent().build();
     }
 
     /**
-     * Selects y Estadisticas
-     */
-    @GetMapping("/select")
-    public ResponseEntity<List<Object[]>> getSelectOptions() {
-        return ResponseEntity.ok(equipoService.getEquiposParaSelect());
-    }
+     * ====================================================================
+     * Métodos GET de estadistica
+     * ====================================================================
+    */
 
-    @GetMapping("/select/grupo/{grupoId}")
-    public ResponseEntity<List<Object[]>> getSelectOptionsByGrupo(@PathVariable Long grupoId) {
-        return ResponseEntity.ok(equipoService.getEquiposByGrupoParaSelect(grupoId));
-    }
-
-    @GetMapping("/select/usuario/{usuarioId}")
-    public ResponseEntity<List<Object[]>> getSelectOptionsByUsuario(@PathVariable Long usuarioId) {
-        return ResponseEntity.ok(equipoService.getEquiposByUsuarioParaSelect(usuarioId));
-    }
-
+    /**
+     * registra un conteo de equipos activos
+     * @return -> devuelve un objeto json
+    */
     @GetMapping("/estadisticas")
     public ResponseEntity<EstadisticasEquipoDTO> getEstadisticas() {
         return ResponseEntity.ok(equipoService.getEstadisticas());
-    }
-
-    /**
-     * Validaciones
-     */
-    @GetMapping("/validar/{id}/activo")
-    public ResponseEntity<Boolean> isActivo(@PathVariable Long id) {
-        return ResponseEntity.ok(equipoService.isActivo(id));
-    }
-
-    @GetMapping("/validar/existe/{id}")
-    public ResponseEntity<Boolean> existsById(@PathVariable Long id) {
-        return ResponseEntity.ok(equipoService.existsById(id));
-    }
-
-    @GetMapping("/validar/{id}/capitan")
-    public ResponseEntity<Boolean> hasCapitanAsignado(@PathVariable Long id) {
-        return ResponseEntity.ok(equipoService.hasCapitanAsignado(id));
-    }
-
-    @GetMapping("/validar/usuario-capitan")
-    public ResponseEntity<Boolean> isUsuarioCapitanEnGrupo(@RequestParam Long usuarioId,@RequestParam Long grupoId) {
-        return ResponseEntity.ok(equipoService.isUsuarioCapitanEnGrupo(usuarioId, grupoId));
     }
 }

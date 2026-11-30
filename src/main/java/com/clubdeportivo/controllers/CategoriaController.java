@@ -1,122 +1,162 @@
 package com.clubdeportivo.controllers;
 
-import com.clubdeportivo.dtos.categoria.EstadisticasCategoriaDTO;
-import com.clubdeportivo.models.Categoria;
-import com.clubdeportivo.services.categoria.ICategoriaService;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-
+import java.net.URI;
 import java.util.List;
 
-@Slf4j
-@RestController
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import com.clubdeportivo.dtos.categoria.CategoriaOpcionDTO;
+import com.clubdeportivo.dtos.categoria.CategoriaRequestDTO;
+import com.clubdeportivo.dtos.categoria.CategoriaResponseDTO;
+import com.clubdeportivo.dtos.categoria.CategoriaFiltro;
+import com.clubdeportivo.dtos.categoria.EstadisticasCategoriaDTO;
+
+import com.clubdeportivo.mappers.categoria.CategoriaMapper;
+import com.clubdeportivo.models.Categoria;
+import com.clubdeportivo.services.categoria.ICategoriaService;
+
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j 
+@RestController 
 @RequestMapping("api/v1/categorias")
-@RequiredArgsConstructor
+@RequiredArgsConstructor 
 @Tag(name = "Categorias", description = "Endpoints for categorias")
 public class CategoriaController {
 
-    private final ICategoriaService cateService;
+    private final ICategoriaService categoriaService;
+    private final CategoriaMapper categoriaMapper;
 
-    // logica de endpoints en categoria
-    @GetMapping("/list-all")
-    public ResponseEntity<List<Categoria>> getAll() {
-        return ResponseEntity.ok(cateService.findAllWithDeporte());
+    /**
+     * ======================================================================
+     * Métodos GET
+     * ====================================================================== 
+    */
+
+    /**
+     * Realiza una busqueda general de las categorias y a través de filtros
+     * @param deporteId -> buscamos por el deporte
+     * @param activo    -> buscamos categorias con deportes activos
+     * @param nombre    -> buscamos por el nombre de la categoria
+     * @param edad      -> buscamos por rango de edad
+     * @return          -> devuelve un objeto json
+    */
+    @GetMapping
+    public ResponseEntity<List<CategoriaResponseDTO>> getAll(
+            @RequestParam(required = false) Long deporteId,
+            @RequestParam(required = false) Boolean activo,
+            @RequestParam(required = false) String nombre,
+            @RequestParam(required = false) Integer edad) {
+
+        var filtro = new CategoriaFiltro(deporteId, activo, nombre, edad);
+        return ResponseEntity.ok(categoriaMapper.toResponseList(categoriaService.search(filtro)));
     }
 
-    @GetMapping("/activas")
-    public ResponseEntity<List<Categoria>> getActivas() {
-        return ResponseEntity.ok(cateService.findActivasWithDeporte());
+    /**
+     * Buscamos por el id de una categoria
+     * @param id -> identificador de la categoria
+     * @return   -> devuelve un objeto json
+    */
+    @GetMapping("/{id}")
+    public ResponseEntity<CategoriaResponseDTO> getById(@PathVariable Long id) {
+        return ResponseEntity.ok(categoriaMapper.toResponse(categoriaService.findById(id)));
     }
 
-    @GetMapping("/list/{id}")
-    public ResponseEntity<Categoria> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(cateService.findByIdWithDeporte(id));
+    /**
+     * genera opciones para filtrar por categorias activas 
+     * @param deporteId -> deporte con la categoria activa
+     * @return          -> deuvelve un objeto json
+    */
+    @GetMapping("/opciones")
+    public ResponseEntity<List<CategoriaOpcionDTO>> getOpciones(@RequestParam(required = false) Long deporteId) {
+        var filtro = new CategoriaFiltro(deporteId, true, null, null);
+        return ResponseEntity.ok(categoriaMapper.toOpcionesList(categoriaService.search(filtro)));
     }
 
-    @GetMapping("/buscar")
-    public ResponseEntity<List<Categoria>> search(@RequestParam(required = false) String nombre) {
-        return ResponseEntity.ok(cateService.searchByNombre(nombre));
-    }
-
-    @GetMapping("/nombre/{nombre}")
-    public ResponseEntity<Categoria> getByNombre(@PathVariable String nombre){
-        return ResponseEntity.ok(cateService.findByNombre(nombre));
-    }
-
-    @GetMapping("/deporte/{deporteId}")
-    public ResponseEntity<List<Categoria>> getByDeporte(@PathVariable Long deporteId) {
-        return ResponseEntity.ok(cateService.findActivasByDeporte(deporteId));
-    }
-
-    @GetMapping("/por-edad")
-    public ResponseEntity<List<Categoria>> getByEdad(@RequestParam int edad) {
-        return ResponseEntity.ok(cateService.findByEdad(edad));
-    }
-
-    @GetMapping("/deporte/{deporteId}/edad")
-    public ResponseEntity<List<Categoria>> getByDeporteAndEdad(
-            @PathVariable Long deporteId,
-            @RequestParam int edad) {
-        return ResponseEntity.ok(cateService.findByDeporteAndEdad(deporteId, edad));
-    }
-
+    /**
+     * ======================================================================
+     * Método POST
+     * ====================================================================== 
+    */
+    
+    /**
+     * registramos una nueva categoria 
+     * @param request -> datos a rellenar para una nueva categoria 
+     * @return        -> devuelve un objeto json
+    */
     @PostMapping
-    public ResponseEntity<Categoria> create(@RequestBody Categoria categoria) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(cateService.create(categoria));
+    public ResponseEntity<CategoriaResponseDTO> create(@Valid @RequestBody CategoriaRequestDTO request) {
+        Categoria created = categoriaService.create(request);
+
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+                .path("/{id}")
+                .buildAndExpand(created.getId())
+                .toUri();
+
+        return ResponseEntity.created(location).body(categoriaMapper.toResponse(created));
     }
 
+    /**
+     * ======================================================================
+     * Método PUT
+     * ====================================================================== 
+    */
+
+    /**
+     * Actualizamos una categoria correspondiente por su ID
+     * @param id      -> identificador de la categoria a actualizar
+     * @param request -> datos opcionales a modificar de la categoria
+     * @return        -> devuelve un objeto json actualizado
+    */
     @PutMapping("/{id}")
-    public ResponseEntity<Categoria> update(@PathVariable Long id, @RequestBody Categoria categoria) {
-        return ResponseEntity.ok(cateService.update(id, categoria));
+    public ResponseEntity<CategoriaResponseDTO> update(@PathVariable Long id, @Valid @RequestBody CategoriaRequestDTO request) {
+        return ResponseEntity.ok(categoriaMapper.toResponse(categoriaService.update(id, request)));
     }
 
+    /**
+     * ======================================================================
+     * Método DELETE
+     * ====================================================================== 
+    */
+
+    /**
+     * borra una categoria existente, tambien provoca un 409 
+     * si este se encuentra con un deporte asociado
+     * @param id -> identificador de la categoria
+     * @return   -> devuelve un objeto json
+     * @exception 409 -> devuelve un 409
+    */
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
-        cateService.deleteLogical(id);
+        categoriaService.deleteLogical(id);
         return ResponseEntity.noContent().build();
     }
 
-    @DeleteMapping("/{id}/fisico")
-    public ResponseEntity<Void> deletePhysical(@PathVariable Long id) {
-        cateService.deletePhysical(id);
-        return ResponseEntity.noContent().build();
-    }
+    /**
+     * ======================================================================
+     * Método GET de estadistica
+     * ====================================================================== 
+    */
 
-    // ============================================================
-    // SELECTS Y ESTADÍSTICAS
-    // ============================================================
-
-    @GetMapping("/select")
-    public ResponseEntity<List<Object[]>> getSelectOptions() {
-        return ResponseEntity.ok(cateService.getCategoriasParaSelect());
-    }
-
-    @GetMapping("/select/deporte/{deporteId}")
-    public ResponseEntity<List<Object[]>> getSelectOptionsByDeporte(@PathVariable Long deporteId) {
-        return ResponseEntity.ok(cateService.getCategoriasByDeporteParaSelect(deporteId));
-    }
-
+    /**
+     * realiza un conteo de las categorias activadas
+     * @return -> devuelve un objeto json
+    */
     @GetMapping("/estadisticas")
     public ResponseEntity<EstadisticasCategoriaDTO> getEstadisticas() {
-        return ResponseEntity.ok(cateService.getEstadisticas());
-    }
-
-    // ============================================================
-    // VALIDACIONES
-    // ============================================================
-
-    @GetMapping("/validar/{id}/activa")
-    public ResponseEntity<Boolean> isActiva(@PathVariable Long id) {
-        return ResponseEntity.ok(cateService.isActiva(id));
-    }
-
-    @GetMapping("/validar/existe/{id}")
-    public ResponseEntity<Boolean> existsById(@PathVariable Long id) {
-        return ResponseEntity.ok(cateService.existsById(id));
+        return ResponseEntity.ok(categoriaService.getEstadisticas());
     }
 }

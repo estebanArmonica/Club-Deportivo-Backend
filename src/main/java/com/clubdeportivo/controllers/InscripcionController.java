@@ -1,149 +1,174 @@
 package com.clubdeportivo.controllers;
 
-import com.clubdeportivo.dtos.inscripcion.EstadisticasInscripcionDTO;
-import com.clubdeportivo.models.Inscripcion;
-import com.clubdeportivo.services.inscripcion.IInscripcionService;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-
-import java.time.LocalDate;
+import java.net.URI;
 import java.util.List;
 
-@Slf4j
-@RestController
+import org.springframework.data.web.PageableDefault;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+
+import org.springframework.http.ResponseEntity;
+
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import com.clubdeportivo.dtos.inscripcion.EstadisticasInscripcionDTO;
+import com.clubdeportivo.dtos.inscripcion.InscripcionCreateDTO;
+import com.clubdeportivo.dtos.inscripcion.InscripcionFiltro;
+import com.clubdeportivo.dtos.inscripcion.InscripcionPatchDTO;
+import com.clubdeportivo.dtos.inscripcion.InscripcionResponseDTO;
+import com.clubdeportivo.dtos.inscripcion.InscripcionUpdateDTO;
+
+import com.clubdeportivo.mappers.inscripcion.InscripcionMapper;
+
+import com.clubdeportivo.models.Inscripcion;
+
+import com.clubdeportivo.services.inscripcion.IInscripcionService;
+
+import io.swagger.v3.oas.annotations.tags.Tag;
+
+import jakarta.validation.Valid;
+
+import lombok.RequiredArgsConstructor;
+
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j 
+@RestController 
 @RequestMapping("api/v1/inscripciones")
-@RequiredArgsConstructor
+@RequiredArgsConstructor 
 @Tag(name = "Inscripciones", description = "Endpoints for inscripciones")
 public class InscripcionController {
     private final IInscripcionService inscripcionService;
+    private final InscripcionMapper inscripcionMapper;
+    
+    /**
+     * ========================================================================
+     * Métodos GET
+     * ========================================================================
+    */
 
-    // Metodo GET
-    @GetMapping("/list-all")
-    public ResponseEntity<List<Inscripcion>> getAll() {
-        return ResponseEntity.ok(inscripcionService.findAllWithAlumnoAndGrupo());
+    /**
+     * Realiza busquedas de inscripciones y filtros combinados
+     * @param filtro -> filtro combinado y opcional para busquedas
+     * @return       -> devuelve un objeto json
+    */
+    @GetMapping
+    public ResponseEntity<List<InscripcionResponseDTO>> getAll(InscripcionFiltro filtro) {
+        return ResponseEntity.ok(inscripcionMapper.toResponseList(inscripcionService.search(filtro)));
     }
 
-    @GetMapping("/list-inscripcion/{id}")
-    public ResponseEntity<Inscripcion> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(inscripcionService.findByIdWithAllRelations(id));
+    /**
+     * Realiza busqueda de inscripciones con entrega de forma paginada 
+     * @param filtro   -> filtros de combinacion para busquedas
+     * @param pageable -> paginacion de muestra de resultado final
+     * @return         -> devuelve un objeto json
+    */
+    @GetMapping(params = "page")
+    public ResponseEntity<Page<InscripcionResponseDTO>> getPage(
+            InscripcionFiltro filtro,
+            @PageableDefault(size = 20, sort = "fechInscripcion", direction = Sort.Direction.DESC) Pageable pageable) {
+        return ResponseEntity.ok(inscripcionService.search(filtro, pageable).map(inscripcionMapper::toResponse));
     }
 
-    @GetMapping("/activas")
-    public ResponseEntity<List<Inscripcion>> getActivas() {
-        return ResponseEntity.ok(inscripcionService.findActivasWithAlumnoAndGrupo());
+    /**
+     * Realiza busqueda de una inscripcion por su id 
+     * @param id -> identificador de la inscripcion a buscar
+     * @return   -> devuelve un objeto json
+     */
+    @GetMapping("/{id}")
+    public ResponseEntity<InscripcionResponseDTO> getById(@PathVariable Long id) {
+        return ResponseEntity.ok(inscripcionMapper.toResponse(inscripcionService.findById(id)));
     }
 
-    @GetMapping("/estado/{estado}")
-    public ResponseEntity<List<Inscripcion>> getByEstado(@PathVariable String estado) {
-        return ResponseEntity.ok(inscripcionService.findByEstado(estado));
+    /**
+     * ========================================================================
+     * Método POST
+     * ========================================================================
+    */
+
+    /**
+     * Creamos una nueva inscripcion 
+     * @param request -> datos obligatorios para crear la inscripcion
+     * @return        -> devuelve un objeto json
+    */
+    @PostMapping
+    public ResponseEntity<InscripcionResponseDTO> create(@Valid @RequestBody InscripcionCreateDTO request) {
+        Inscripcion created = inscripcionService.create(request);
+
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+            .path("/{id}")
+            .buildAndExpand(created.getId())
+        .toUri();
+
+        return ResponseEntity.created(location).body(inscripcionMapper.toResponse(created));
     }
 
-    @GetMapping("/alumno/{alumnoId}")
-    public ResponseEntity<List<Inscripcion>> getByAlumno(@PathVariable Long alumnoId) {
-        return ResponseEntity.ok(inscripcionService.findActivasByAlumno(alumnoId));
+    /**
+     * ========================================================================
+     * Método PUT
+     * ========================================================================
+    */
+
+    /**
+     * Actualizamos una inscripcion existente 
+     * @param id      -> indentificador de la inscripcion a buscar
+     * @param request -> datos opcionales a modificar
+     * @return        -> devuelve un objeto json
+    */
+    @PutMapping("/{id}")
+    public ResponseEntity<InscripcionResponseDTO> update(@PathVariable Long id, @Valid @RequestBody InscripcionUpdateDTO request) {
+        return ResponseEntity.ok(inscripcionMapper.toResponse(inscripcionService.update(id, request)));
     }
 
-    @GetMapping("/grupo/{grupoId}")
-    public ResponseEntity<List<Inscripcion>> getByGrupo(@PathVariable Long grupoId) {
-        return ResponseEntity.ok(inscripcionService.findActivasByGrupo(grupoId));
+    /**
+     * Actualiza el estado de la inscripcion
+     * @param id      -> identificador de la inscripcion a modificar
+     * @param request -> dato de estado de la inscripcion
+     * @return        -> devuelve un objeto json
+    */
+    @PatchMapping("/{id}")
+    public ResponseEntity<InscripcionResponseDTO> patch(@PathVariable Long id, @Valid @RequestBody InscripcionPatchDTO request) {
+        return ResponseEntity.ok(inscripcionMapper.toResponse(inscripcionService.cambiarEstado(id, request.estado())));
     }
 
-    @GetMapping("/apoderado/{apoderadoId}")
-    public ResponseEntity<List<Inscripcion>> getByApoderado(@PathVariable Long apoderadoId) {
-        return ResponseEntity.ok(inscripcionService.findActivasByApoderado(apoderadoId));
-    }
+    /**
+     * ========================================================================
+     * Método DELETE
+     * ========================================================================
+    */
 
-    @GetMapping("/categoria/{categoriaId}")
-    public ResponseEntity<List<Inscripcion>> getByCategoria(@PathVariable Long categoriaId) {
-        return ResponseEntity.ok(inscripcionService.findActivasByCategoria(categoriaId));
-    }
-
-    @GetMapping("/sucursal/{sucursalId}")
-    public ResponseEntity<List<Inscripcion>> getBySucursal(@PathVariable Long sucursalId) {
-        return ResponseEntity.ok(inscripcionService.findActivasBySucursal(sucursalId));
-    }
-
-    @GetMapping("/fechas")
-    public ResponseEntity<List<Inscripcion>> getByFechas(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fin) {
-        return ResponseEntity.ok(inscripcionService.findByFechasInscripcionBetween(inicio, fin));
-    }
-
-    @PostMapping("/create-inscripcion")
-    public ResponseEntity<Inscripcion> create(@RequestBody Inscripcion inscripcion) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(inscripcionService.create(inscripcion));
-    }
-
-    @PutMapping("/update-inscripcion/{id}")
-    public ResponseEntity<Inscripcion> update(@PathVariable Long id, @RequestBody Inscripcion inscripcion) {
-        return ResponseEntity.ok(inscripcionService.update(id, inscripcion));
-    }
-
-    @PatchMapping("/cambiar/{id}/estado")
-    public ResponseEntity<Inscripcion> cambiarEstado(
-            @PathVariable Long id,
-            @RequestParam String estado) {
-        return ResponseEntity.ok(inscripcionService.cambiarEstado(id, estado));
-    }
-
-    @PatchMapping("/{id}/activar")
-    public ResponseEntity<Inscripcion> activar(@PathVariable Long id) {
-        return ResponseEntity.ok(inscripcionService.activar(id));
-    }
-
-    @PatchMapping("/sus/{id}/suspender")
-    public ResponseEntity<Inscripcion> suspender(@PathVariable Long id) {
-        return ResponseEntity.ok(inscripcionService.suspender(id));
-    }
-
-    @PatchMapping("/final/{id}/finalizar")
-    public ResponseEntity<Inscripcion> finalizar(@PathVariable Long id) {
-        return ResponseEntity.ok(inscripcionService.finalizar(id));
-    }
-
-    @DeleteMapping("/delete-inscripcion/{id}")
+    /**
+     * Eliminamos una inscripcion por su id
+     * @param id -> identificador a buscar
+     * @return   -> devuelve un objeto json
+    */
+    @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         inscripcionService.deletePhysical(id);
         return ResponseEntity.noContent().build();
     }
 
-    // ============================================================
-    // VALIDACIONES
-    // ============================================================
+    /**
+     * ========================================================================
+     * Métodos GET de estadistica
+     * ========================================================================
+    */
 
-    @GetMapping("/validar/alumno-grupo")
-    public ResponseEntity<Boolean> isAlumnoInscritoEnGrupo(
-            @RequestParam Long alumnoId,
-            @RequestParam Long grupoId) {
-        return ResponseEntity.ok(inscripcionService.isAlumnoInscritoEnGrupo(alumnoId, grupoId));
-    }
-
-    @GetMapping("/validar/grupo/{grupoId}/inscripciones-activas")
-    public ResponseEntity<Boolean> hasInscripcionesActivas(@PathVariable Long grupoId) {
-        return ResponseEntity.ok(inscripcionService.hasInscripcionesActivas(grupoId));
-    }
-
-    @GetMapping("/validar/alumno/{alumnoId}/inscripciones-activas")
-    public ResponseEntity<Boolean> hasInscripcionesActivasByAlumno(@PathVariable Long alumnoId) {
-        return ResponseEntity.ok(inscripcionService.hasInscripcionesActivasByAlumno(alumnoId));
-    }
-
-    @GetMapping("/validar/{id}/activa")
-    public ResponseEntity<Boolean> isInscripcionActiva(@PathVariable Long id) {
-        return ResponseEntity.ok(inscripcionService.isInscripcionActiva(id));
-    }
-
-    // ============================================================
-    // ESTADÍSTICAS
-    // ============================================================
-
+    /**
+     * Realiza un reporte de inscripciones activas, desactivadas, copadas etc.
+     * @return
+    */
     @GetMapping("/estadisticas")
     public ResponseEntity<EstadisticasInscripcionDTO> getEstadisticas() {
         return ResponseEntity.ok(inscripcionService.getEstadisticas());

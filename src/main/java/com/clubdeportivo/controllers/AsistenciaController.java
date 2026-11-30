@@ -1,135 +1,181 @@
 package com.clubdeportivo.controllers;
 
+import com.clubdeportivo.dtos.asistencia.AsistenciaCreateDTO;
+import com.clubdeportivo.dtos.asistencia.AsistenciaFiltro;
+import com.clubdeportivo.dtos.asistencia.AsistenciaPatchDTO;
+import com.clubdeportivo.dtos.asistencia.AsistenciaResponseDTO;
+import com.clubdeportivo.dtos.asistencia.AsistenciaUpdateDTO;
 import com.clubdeportivo.dtos.asistencia.EstadisticasAsistenciaDTO;
+import com.clubdeportivo.mappers.asistencia.AsistenciaMapper;
 import com.clubdeportivo.models.Asistencia;
-import com.clubdeportivo.services.asistencia.IAsistenciaService;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
 
+import java.net.URI;
 import java.time.LocalDate;
 import java.util.List;
 
-@Slf4j
-@RestController
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import com.clubdeportivo.services.asistencia.IAsistenciaService;
+
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j 
+@RestController 
 @RequestMapping("api/v1/asistencia")
-@RequiredArgsConstructor
+@RequiredArgsConstructor 
 @Tag(name = "Asistencias", description = "Endpoints for Asistencias")
 public class AsistenciaController {
     private final IAsistenciaService asistenciaService;
+    private final AsistenciaMapper asistenciaMapper;
 
-    // metodo GET
-    @GetMapping("/list-all")
-    public ResponseEntity<List<Asistencia>> getAll() {
-        return ResponseEntity.ok(asistenciaService.findAllWithClaseAndPago());
+    /**
+     * ========================================================
+     *  Métodos GET
+     * ========================================================
+    */
+
+    /**
+     * Buscamos todas las asistencias o de forma especifica
+     * @param claseId  -> buscamos por el clase 
+     * @param grupoId  -> buscamos por le grupo
+     * @param pagoId   -> buscamos por pagos pendientes o pagados
+     * @param alumnoId -> buscamos por el alumno
+     * @param asistio  -> buscamos por asistencias
+     * @param fecha    -> buscamos por fecha 
+     * @param desde    -> fecha de inicio
+     * @param hasta    -> fecha de termino
+     * @return         -> devuelve un objeto json 
+    */
+    @GetMapping
+    public ResponseEntity<List<AsistenciaResponseDTO>> getAll(
+        @RequestParam(required = false) Long claseId,
+        @RequestParam(required = false) Long grupoId,
+        @RequestParam(required = false) Long pagoId,
+        @RequestParam(required = false) Long alumnoId,
+        @RequestParam(required = false) Boolean asistio,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta
+    ) {
+        var filtro = new AsistenciaFiltro(claseId, grupoId, pagoId, alumnoId, asistio, fecha, desde, hasta);
+        return ResponseEntity.ok(asistenciaMapper.toResponseList(asistenciaService.search(filtro)));
     }
 
-    @GetMapping("/list-asistencia/{id}")
-    public ResponseEntity<Asistencia> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(asistenciaService.findByIdWithAllRelations(id));
+    /**
+     * buscamos a todas las asistencias de forma paginada
+     * @param pageable -> configuracion de paginacion
+     * @return         -> devuelve un objeto json
+    */
+    @GetMapping(params = "page")
+    public ResponseEntity<Page<AsistenciaResponseDTO>> getPage(
+            @PageableDefault(size = 20, sort = "fechRegistro", direction = Sort.Direction.DESC) Pageable pageable) {
+        return ResponseEntity.ok(asistenciaService.findAll(pageable).map(asistenciaMapper::toResponse));
     }
 
-    @GetMapping("/clase/{claseId}")
-    public ResponseEntity<List<Asistencia>> getByClase(@PathVariable Long claseId) {
-        return ResponseEntity.ok(asistenciaService.findByClase(claseId));
+    /**
+     * buscamos por le ID de la asistencia 
+     * @param id -> identificador a buscar
+     * @return   -> devuelve un objeto json
+    */
+    @GetMapping("/{id}")
+    public ResponseEntity<AsistenciaResponseDTO> getById(@PathVariable Long id) {
+        return ResponseEntity.ok(asistenciaMapper.toResponse(asistenciaService.findById(id)));
     }
 
-    @GetMapping("/clase/{claseId}/presentes")
-    public ResponseEntity<List<Asistencia>> getPresentesByClase(@PathVariable Long claseId) {
-        return ResponseEntity.ok(asistenciaService.findPresentesByClase(claseId));
+    /**
+     * =========================================================
+     * Método POST
+     * =========================================================
+    */
+    
+    /**
+     * creamos una asistencia para un alumno
+     * @param request -> asistencia para el alumno "presente o ausente"
+     * @return        -> devuelve un objeto json
+    */
+    @PostMapping
+    public ResponseEntity<AsistenciaResponseDTO> create(@Valid @RequestBody AsistenciaCreateDTO request) {
+        Asistencia created = asistenciaService.create(request);
+
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+                .path("/{id}")
+                .buildAndExpand(created.getId())
+                .toUri();
+
+        return ResponseEntity.created(location).body(asistenciaMapper.toResponse(created));
     }
 
-    @GetMapping("/clase/{claseId}/ausentes")
-    public ResponseEntity<List<Asistencia>> getAusentesByClase(@PathVariable Long claseId) {
-        return ResponseEntity.ok(asistenciaService.findAusentesByClase(claseId));
+    /**
+     * ======================================================================
+     * Métodos PUT/PATCH
+     * ====================================================================== 
+    */
+
+    /**
+     * Actualiza una asistencia de un alumno
+     * @param id      -> identificador a buscar de la asistencia
+     * @param request -> presente o ausente para la asistencia 
+     * @return        -> devuelve un objeto json
+    */
+    @PutMapping("/{id}")
+    public ResponseEntity<AsistenciaResponseDTO> update(@PathVariable Long id, @Valid @RequestBody AsistenciaUpdateDTO request) {
+        return ResponseEntity.ok(asistenciaMapper.toResponse(asistenciaService.update(id, request)));
     }
 
-    @GetMapping("/grupo/{grupoId}")
-    public ResponseEntity<List<Asistencia>> getByGrupo(@PathVariable Long grupoId) {
-        return ResponseEntity.ok(asistenciaService.findByGrupo(grupoId));
+    /**
+     * realizamo lo mismo que put
+    */
+    @PatchMapping("/{id}")
+    public ResponseEntity<AsistenciaResponseDTO> patch(@PathVariable Long id, @Valid @RequestBody AsistenciaPatchDTO request) {
+        return ResponseEntity.ok(asistenciaMapper.toResponse(asistenciaService.marcarAsistencia(id, request.asistio())));
     }
 
-    @GetMapping("/pago/{pagoId}")
-    public ResponseEntity<List<Asistencia>> getByPago(@PathVariable Long pagoId) {
-        return ResponseEntity.ok(asistenciaService.findByPago(pagoId));
-    }
+    /**
+     * =========================================================================
+     * Método DELETE
+     * =========================================================================
+    */
 
-    @GetMapping("/alumno/{alumnoId}")
-    public ResponseEntity<List<Asistencia>> getByAlumno(@PathVariable Long alumnoId) {
-        return ResponseEntity.ok(asistenciaService.findByAlumno(alumnoId));
-    }
-
-    @GetMapping("/alumno/{alumnoId}/presentes")
-    public ResponseEntity<List<Asistencia>> getPresentesByAlumno(@PathVariable Long alumnoId) {
-        return ResponseEntity.ok(asistenciaService.findPresentesByAlumno(alumnoId));
-    }
-
-    @GetMapping("/alumno/{alumnoId}/ausentes")
-    public ResponseEntity<List<Asistencia>> getAusentesByAlumno(@PathVariable Long alumnoId) {
-        return ResponseEntity.ok(asistenciaService.findAusentesByAlumno(alumnoId));
-    }
-
-    @GetMapping("/fecha")
-    public ResponseEntity<List<Asistencia>> getByFecha(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha) {
-        return ResponseEntity.ok(asistenciaService.findByFecha(fecha));
-    }
-
-    @GetMapping("/fechas")
-    public ResponseEntity<List<Asistencia>> getByFechas(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fin) {
-        return ResponseEntity.ok(asistenciaService.findByFechasBetween(inicio, fin));
-    }
-
-    // metodo POST
-    @PostMapping("/create-asistencia")
-    public ResponseEntity<Asistencia> create(@RequestBody Asistencia asistencia) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(asistenciaService.create(asistencia));
-    }
-
-    @PostMapping("/registrar")
-    public ResponseEntity<Asistencia> registrarAsistencia(@RequestParam Long claseId,@RequestParam Long pagoId,@RequestParam Boolean asistio) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(asistenciaService.registrarAsistencia(claseId, pagoId, asistio));
-    }
-
-    // metodo PUT
-    @PutMapping("/update-asistencia/{id}")
-    public ResponseEntity<Asistencia> update(@PathVariable Long id, @RequestBody Asistencia asistencia) {
-        return ResponseEntity.ok(asistenciaService.update(id, asistencia));
-    }
-
-    // metodo PATCH
-    @PatchMapping("/{id}/presente")
-    public ResponseEntity<Asistencia> marcarPresente(@PathVariable Long id) {
-        return ResponseEntity.ok(asistenciaService.marcarPresente(id));
-    }
-
-    @PatchMapping("/{id}/ausente")
-    public ResponseEntity<Asistencia> marcarAusente(@PathVariable Long id) {
-        return ResponseEntity.ok(asistenciaService.marcarAusente(id));
-    }
-
-    // metodo DELETE
-    @DeleteMapping("/delete-asistencia/{id}")
+    /**
+     * Elimina una asistencia
+     * @param id -> id de la asistencia a buscar y borrar
+     * @return   -> devuelve un objeto json eliminado
+    */
+    @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         asistenciaService.deletePhysical(id);
         return ResponseEntity.noContent().build();
     }
 
-    // Validaciones
-    @GetMapping("/validar/existe")
-    public ResponseEntity<Boolean> existsByClaseAndPago(@RequestParam Long claseId,@RequestParam Long pagoId) {
-        return ResponseEntity.ok(asistenciaService.existsByClaseAndPago(claseId, pagoId));
-    }
+    /**
+     * =========================================================================
+     * Método GET de estadistica
+     * =========================================================================
+    */
 
-    // Estadisticas
+    /**
+     * registra y devuelve de forma estadistca las asistencia
+     * @return -> devuelve un objeto json
+    */
     @GetMapping("/estadisticas")
     public ResponseEntity<EstadisticasAsistenciaDTO> getEstadisticas() {
         return ResponseEntity.ok(asistenciaService.getEstadisticas());

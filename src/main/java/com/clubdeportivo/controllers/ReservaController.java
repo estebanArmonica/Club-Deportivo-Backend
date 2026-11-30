@@ -1,144 +1,187 @@
 package com.clubdeportivo.controllers;
 
-import com.clubdeportivo.dtos.reserva.EstadisticasReservaDTO;
-import com.clubdeportivo.models.Reserva;
-import com.clubdeportivo.services.reserva.IReservaService;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-
+import java.net.URI;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import com.clubdeportivo.dtos.reserva.DisponibilidadDTO;
+import com.clubdeportivo.dtos.reserva.EstadisticasReservaDTO;
+import com.clubdeportivo.dtos.reserva.ReservaCreateDTO;
+import com.clubdeportivo.dtos.reserva.ReservaFiltro;
+import com.clubdeportivo.dtos.reserva.ReservaPatchDTO;
+import com.clubdeportivo.dtos.reserva.ReservaResponseDTO;
+import com.clubdeportivo.dtos.reserva.ReservaUpdateDTO;
+import com.clubdeportivo.mappers.reserva.ReservaMapper;
+import com.clubdeportivo.models.Reserva;
+import com.clubdeportivo.services.reserva.IReservaService;
+
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 @RestController
 @RequestMapping("api/v1/reservas")
 @RequiredArgsConstructor
-@Tag(name = "Reservas", description = "Endpoints for reservas")
+@Tag(name = "Reservas", description = "Reserva de cancha por equipos")
 public class ReservaController {
     private final IReservaService reservaService;
+    private final ReservaMapper reservaMapper;
 
     /**
-     * Crud de endpoints
-     */
+     * ======================================================
+     * Métodos GET
+     * =======================================================
+    */
 
-    // Metodo GET
-    @GetMapping("/list-all")
-    public ResponseEntity<List<Reserva>> getAll() {
-        return ResponseEntity.ok(reservaService.findAllWithEquipoAndCancha());
-    }
-
-    @GetMapping("/list-reserva/{id}")
-    public ResponseEntity<Reserva> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(reservaService.findByIdWithAllRelations(id));
-    }
-
-    @GetMapping("/estado/{estado}")
-    public ResponseEntity<List<Reserva>> getByEstado(@PathVariable String estado) {
-        return ResponseEntity.ok(reservaService.findByEstadoWithEquipoAndCancha(estado));
-    }
-
-    @GetMapping("/equipo/{equipoId}")
-    public ResponseEntity<List<Reserva>> getByEquipo(@PathVariable Long equipoId) {
-        return ResponseEntity.ok(reservaService.findByEquipo(equipoId));
-    }
-
-    @GetMapping("/equipo/{equipoId}/activas")
-    public ResponseEntity<List<Reserva>> getActivasByEquipo(@PathVariable Long equipoId) {
-        return ResponseEntity.ok(reservaService.findActivasByEquipo(equipoId));
-    }
-
-    @GetMapping("/cancha/{canchaId}")
-    public ResponseEntity<List<Reserva>> getByCancha(@PathVariable Long canchaId) {
-        return ResponseEntity.ok(reservaService.findByCancha(canchaId));
-    }
-
-    @GetMapping("/cancha/{canchaId}/activas")
-    public ResponseEntity<List<Reserva>> getActivasByCancha(@PathVariable Long canchaId) {
-        return ResponseEntity.ok(reservaService.findActivasByCancha(canchaId));
-    }
-
-    @GetMapping("/cancha/{canchaId}/fecha")
-    public ResponseEntity<List<Reserva>> getByCanchaAndFecha(@PathVariable Long canchaId,@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha) {
-        return ResponseEntity.ok(reservaService.findByCanchaAndFecha(canchaId, fecha));
-    }
-
-    @GetMapping("/fechas")
-    public ResponseEntity<List<Reserva>> getByFechas(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio, @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fin) {
-        return ResponseEntity.ok(reservaService.findByFechasBetween(inicio, fin));
-    }
-
-    @GetMapping("/sucursal/{sucursalId}")
-    public ResponseEntity<List<Reserva>> getBySucursal(@PathVariable Long sucursalId) {
-        return ResponseEntity.ok(reservaService.findBySucursal(sucursalId));
-    }
-
-    @GetMapping("/club/{clubId}")
-    public ResponseEntity<List<Reserva>> getByClub(@PathVariable Long clubId) {
-        return ResponseEntity.ok(reservaService.findByClub(clubId));
-    }
-
-    // Metodo POST
-    @PostMapping("/create-reserva")
-    public ResponseEntity<Reserva> create(@RequestBody Reserva reserva) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(reservaService.create(reserva));
-    }
-
-    // Metodo PUT
-    @PutMapping("/update-reserva/{id}")
-    public ResponseEntity<Reserva> update(@PathVariable Long id, @RequestBody Reserva reserva) {
-        return ResponseEntity.ok(reservaService.update(id, reserva));
-    }
-
-    // Metodo PATCH
-    @PatchMapping("/{id}/estado")
-    public ResponseEntity<Reserva> cambiarEstado(@PathVariable Long id,@RequestParam String estado) {
-        return ResponseEntity.ok(reservaService.cambiarEstado(id, estado));
-    }
-
-    @PatchMapping("/{id}/cancelar")
-    public ResponseEntity<Reserva> cancelar(@PathVariable Long id) {
-        return ResponseEntity.ok(reservaService.cancelar(id));
-    }
-
-    @PatchMapping("/{id}/completar")
-    public ResponseEntity<Reserva> completar(@PathVariable Long id) {
-        return ResponseEntity.ok(reservaService.completar(id));
-    }
-
-    // Metodo DELETE
-    @DeleteMapping("/delete-reserva/{id}")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        reservaService.deleteReserva(id);
-        return ResponseEntity.noContent().build();
+    /**
+     * Realiza busquedas con filtros combinados opcionales
+     * @param filtro -> filtros opcionales
+     * @return       -> devuelve un objeto json
+    */
+    @GetMapping
+    public ResponseEntity<List<ReservaResponseDTO>> getAll(ReservaFiltro filtro) {
+        return ResponseEntity.ok(reservaMapper.toResponseList(reservaService.search(filtro)));
     }
 
     /**
-     * Validaciones
-     */
-    @GetMapping("/validar/disponibilidad")
-    public ResponseEntity<Boolean> validarDisponibilidad(
+     * Realiza una busqueda completa, con filtro y paginado
+     * @param filtro   -> filtro opcional 
+     * @param pageable -> paginacion
+     * @return         -> devuelve un objeto json
+    */
+    @GetMapping(params = "page")
+    public ResponseEntity<Page<ReservaResponseDTO>> getPage(
+            ReservaFiltro filtro,
+            @PageableDefault(size = 20, sort = "fechReserva", direction = Sort.Direction.DESC) Pageable pageable) {
+        return ResponseEntity.ok(reservaService.search(filtro, pageable).map(reservaMapper::toResponse));
+    }
+
+    /**
+     * Busca una reserva por su id 
+     * @param id -> identificador de la reserva a buscar
+     * @return   -> devuelve un objeto json
+    */
+    @GetMapping("/{id}")
+    public ResponseEntity<ReservaResponseDTO> getById(@PathVariable Long id) {
+        return ResponseEntity.ok(reservaMapper.toResponse(reservaService.findById(id)));
+    }
+
+    /**
+     * Valida la disponibilidad de la cancha antes de realizar al reserva
+     * @param canchaId   -> id de la cancha a reservar
+     * @param fecha      -> fecha en la cual se quiere reservar
+     * @param horaInicio -> la hora de inicio
+     * @param horaFin    -> la hora de termino
+     * @return           -> devuelve un objeto json
+    */
+    @GetMapping("/disponibilidad")
+    public ResponseEntity<DisponibilidadDTO> getDisponibilidad(
             @RequestParam Long canchaId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime horaInicio,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime horaFin) {
-        return ResponseEntity.ok(reservaService.isCanchaDisponible(canchaId, fecha, horaInicio, horaFin));
-    }
-
-    @GetMapping("/validar/equipo/{equipoId}/reservas-activas")
-    public ResponseEntity<Boolean> hasReservasActivas(@PathVariable Long equipoId) {
-        return ResponseEntity.ok(reservaService.hasReservasActivas(equipoId));
+        return ResponseEntity.ok(new DisponibilidadDTO(reservaService.isCanchaDisponible(canchaId, fecha, horaInicio, horaFin)));
     }
 
     /**
-     * Estadisticas
+     * ======================================================
+     * Método POST
+     * =======================================================
+    */
+
+    /**
+     * Creamos una reserva 
+     * @param request -> datos necesarios para crear la reserva
+     * @return        -> devuelve un objeto json
+    */
+    @PostMapping
+    public ResponseEntity<ReservaResponseDTO> create(@Valid @RequestBody ReservaCreateDTO request) {
+        Reserva created = reservaService.create(request);
+
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+            .path("/{id}")
+            .buildAndExpand(created.getId())
+        .toUri();
+
+        return ResponseEntity.created(location).body(reservaMapper.toResponse(created));
+    }
+
+    /**
+     * ======================================================
+     * Método PUT
+     * =======================================================
+    */
+
+    /**
+     * Actualiza una reserva buscado por su id
+     * @param id      -> identificador de la reserva 
+     * @param request -> datos opcionales 
+     * @return        -> devuelve un objeto json
+    */
+    @PutMapping("/{id}")
+    public ResponseEntity<ReservaResponseDTO> update(@PathVariable Long id, @Valid @RequestBody ReservaUpdateDTO request) {
+        return ResponseEntity.ok(reservaMapper.toResponse(reservaService.update(id, request)));
+    }
+
+    /**
+     * Cambia el estado de una reserva 
+     * @param id      -> identificador de la reserva
+     * @param request -> dato de estado (ocupado, disponible, reservado, etc)
+     * @return        -> devuelve un objeto json
+    */
+    @PatchMapping("/{id}")
+    public ResponseEntity<ReservaResponseDTO> patch(@PathVariable Long id, @Valid @RequestBody ReservaPatchDTO request) {
+        return ResponseEntity.ok(reservaMapper.toResponse(reservaService.cambiarEstado(id, request.estado())));
+    }
+
+    /**
+     * ======================================================
+     * Método DELETE
+     * =======================================================
+    */
+
+    /**
+     * Eliminamos una reserva por su id
+     * @param id -> identificador de la reserva
+     * @return   -> devuelve un objeto json
      */
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(@PathVariable Long id) {
+        reservaService.delete(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * ======================================================
+     * Método GET de estadistica
+     * =======================================================
+    */
+
+    /**
+     * genera una estadistica de conteo de reservas 
+     * @return -> devuelve un conteo de reservas
+    */
     @GetMapping("/estadisticas")
     public ResponseEntity<EstadisticasReservaDTO> getEstadisticas() {
         return ResponseEntity.ok(reservaService.getEstadisticas());

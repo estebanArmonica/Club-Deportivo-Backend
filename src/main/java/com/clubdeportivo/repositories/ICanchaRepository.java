@@ -2,6 +2,7 @@ package com.clubdeportivo.repositories;
 
 import com.clubdeportivo.models.Cancha;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -10,7 +11,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface ICanchaRepository extends JpaRepository<Cancha, Long> {
+public interface ICanchaRepository extends JpaRepository<Cancha, Long>, JpaSpecificationExecutor<Cancha> {
     // ============================================================
     // BÚSQUEDAS BÁSICAS
     // ============================================================
@@ -38,15 +39,12 @@ public interface ICanchaRepository extends JpaRepository<Cancha, Long> {
     /**
      * Verificar si existe una cancha por nombre
      */
-    Boolean existsByNombre(String nombre);
+    Boolean existsByNombreIgnoreCaseAndSucursalId(String nombre, Long sucursalId);
 
     /**
      * Verificar si existe una cancha por nombre (ignorando un ID específico)
      */
-    @Query("SELECT CASE WHEN COUNT(c) > 0 THEN true ELSE false END " +
-            "FROM Cancha c " +
-            "WHERE c.nombre = :nombre AND c.id != :id")
-    Boolean existsByNombreAndIdNot(@Param("nombre") String nombre, @Param("id") Long id);
+    Boolean existsByNombreIgnoreCaseAndSucursalIdAndIdNot(String nombre, Long sucursalId, Long id);
 
     // ============================================================
     // BÚSQUEDAS POR TIPO
@@ -259,14 +257,14 @@ public interface ICanchaRepository extends JpaRepository<Cancha, Long> {
     /**
      * Calcular la capacidad promedio de las canchas disponibles
      */
-    @Query("SELECT AVG(c.capacidad) FROM Cancha c WHERE c.disponible = true")
+    @Query("SELECT COALESCE(AVG(c.capacidad), 0.0) FROM Cancha c WHERE c.disponible = true")
     Double avgCapacidadCanchasDisponibles();
 
     /**
      * Obtener la capacidad total de todas las canchas disponibles
      */
-    @Query("SELECT SUM(c.capacidad) FROM Cancha c WHERE c.disponible = true")
-    Integer sumCapacidadTotalCanchasDisponibles();
+    @Query("SELECT COALESCE(SUM(c.capacidad), 0L) FROM Cancha c WHERE c.disponible = true")
+    Long sumCapacidadTotalCanchasDisponibles();
 
     // ============================================================
     // CONSULTAS PARA SELECTS/DROPDOWNS

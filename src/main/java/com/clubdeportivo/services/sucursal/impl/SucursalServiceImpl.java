@@ -1,254 +1,183 @@
 package com.clubdeportivo.services.sucursal.impl;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.clubdeportivo.dtos.common.ConteoDTO;
 import com.clubdeportivo.dtos.sucursal.EstadisticasSucursalDTO;
+import com.clubdeportivo.dtos.sucursal.SucursalFiltro;
+import com.clubdeportivo.dtos.sucursal.SucursalRequestDTO;
+import com.clubdeportivo.errors.BusinessRuleException;
+import com.clubdeportivo.errors.ConflictException;
+import com.clubdeportivo.errors.ResourceNotFoundException;
 import com.clubdeportivo.models.Club;
 import com.clubdeportivo.models.Sucursal;
 import com.clubdeportivo.repositories.IClubRepository;
 import com.clubdeportivo.repositories.ISucursalRepository;
 import com.clubdeportivo.services.sucursal.ISucursalService;
-import jakarta.transaction.Transactional;
+
+import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
 
-import java.util.List;
-
-@Slf4j
-@Service
-@Transactional
-@RequiredArgsConstructor
+@Slf4j 
+@Service 
+@Transactional 
+@RequiredArgsConstructor 
 public class SucursalServiceImpl implements ISucursalService {
-    private final ISucursalRepository sucursalRepo;
-    private final IClubRepository clubRepo;
+    private final ISucursalRepository sucursalRepository;
+    private final IClubRepository clubRepository;
 
-    // Validaciones privadas
-    private void validarNombre(String nombre) {
-        if (nombre == null || nombre.trim().isEmpty()) {
-            throw new RuntimeException("El nombre de la sucursal es obligatorio");
+    // ---------------- Helpers privados ----------------
+    private Club resolverClub(Long clubId) {
+        Club c = clubRepository.findById(clubId)
+                .orElseThrow(() -> new ResourceNotFoundException("Club no encontrado con ID: " + clubId));
+        if (!Boolean.TRUE.equals(c.getActivo())) {
+            throw new BusinessRuleException("No se puede asignar una sucursal a un club inactivo");
+        }
+        return c;
+    }
+
+    /** Una sucursal solo se desactiva sin grupos, canchas ni encargados activos (vale para DELETE y PUT). */
+    private void validarPuedeDesactivar(Long id) {
+        if (Boolean.TRUE.equals(sucursalRepository.hasGruposActivos(id))) {
+            throw new ConflictException("No se puede desactivar la sucursal porque tiene grupos activos");
+        }
+        if (Boolean.TRUE.equals(sucursalRepository.hasCanchasDisponibles(id))) {
+            throw new ConflictException("No se puede desactivar la sucursal porque tiene canchas disponibles");
+        }
+        if (Boolean.TRUE.equals(sucursalRepository.hasEncargadosActivos(id))) {
+            throw new ConflictException("No se puede desactivar la sucursal porque tiene encargados activos");
         }
     }
 
-    private void validarDireccion(String direccion) {
-        if (direccion == null || direccion.trim().isEmpty()) {
-            throw new RuntimeException("La dirección es obligatoria");
-        }
-    }
-
-    private void validarTelefono(String telefono) {
-        if (telefono == null || telefono.trim().isEmpty()) {
-            throw new RuntimeException("El teléfono es obligatorio");
-        }
-
-        // Solo números, guiones y espacios
-        if (!telefono.matches("[0-9\\-\\s+]+")) {
-            throw new RuntimeException("El teléfono solo debe contener números, guiones, espacios y el signo +");
-        }
-    }
-
-    private Club validarClub(Long clubId) {
-        if (clubId == null) {
-            throw new RuntimeException("La sucursal debe tener un club asociado");
-        }
-
-        Club club = clubRepo.findById(clubId)
-                .orElseThrow(() -> new RuntimeException("Club no encontrado con ID: " + clubId));
-
-        if (!club.getActivo()) {
-            throw new RuntimeException("No se puede crear una sucursal para un club inactivo");
-        }
-
-        return club;
-    }
-
-    // Crud
+    // ---------------- CRUD ----------------
     @Override
-    public Sucursal create(Sucursal sucursal) {
-        // Validar nombre
-        validarNombre(sucursal.getNombre());
+    public Sucursal create(SucursalRequestDTO req) {
+        String nombre = req.nombre().trim();
+        Club club = resolverClub(req.clubId());
 
-        // Validar que el nombre no exista
-        if (sucursalRepo.existsByNombre(sucursal.getNombre())) {
-            throw new RuntimeException("Ya existe una sucursal con el nombre: " + sucursal.getNombre());
+        if (sucursalRepository.existsByNombreIgnoreCaseAndClubId(nombre, club.getId())) {
+            throw new ConflictException("Ya existe una sucursal '" + nombre + "' en este club");
         }
 
-        // Validamos la dirección
-        validarDireccion(sucursal.getDireccion());
+        Sucursal sucursal = Sucursal.builder()
+            .nombre(nombre)
+            .direccion(req.direccion().trim())
+            .telefono(req.telefono().trim())
+            .activo(req.activo() != null ? req.activo() : true)
+            .club(club)
+        .build();
 
-        // Validamos el teléfono
-        validarTelefono(sucursal.getTelefono());
-
-        // Validamos el club si existe en una sucursal
-        Long clubId = sucursal.getClub() != null ? sucursal.getClub().getId() : null;
-        Club club = validarClub(clubId);
-
-        sucursal.setClub(club);
-
-        return sucursalRepo.save(sucursal);
+        return sucursalRepository.save(sucursal);
     }
 
     @Override
-    public Sucursal update(Long id, Sucursal sucursalActualizada) {
-        Sucursal sucursalExistente = sucursalRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException("Sucursal no encontrada con ID: " + id));
+    public Sucursal update(Long id, SucursalRequestDTO req) {
+        Sucursal existente = findById(id);
+        String nombre = req.nombre().trim();
 
-        // Validamos el nombre
-        validarNombre(sucursalActualizada.getNombre());
+        boolean activoActual = Boolean.TRUE.equals(existente.getActivo());
+        boolean quedaActivo = req.activo() != null ? req.activo() : activoActual;
+        boolean reactivando = quedaActivo && !activoActual;
+        boolean desactivando = !quedaActivo && activoActual;
+        boolean cambiaClub = !existente.getClub().getId().equals(req.clubId());
 
-        // Validamos que el nombre no exista en otra sucursal
-        if (sucursalRepo.existsByNombreAndIdNot(sucursalActualizada.getNombre(), id)) {
-            throw new RuntimeException("Ya existe otra sucursal con el nombre: " + sucursalActualizada.getNombre());
+        // El club se revalida si cambió o si se reactiva la sucursal
+        Club club = (reactivando || cambiaClub) ? resolverClub(req.clubId()) : existente.getClub();
+
+        if (sucursalRepository.existsByNombreIgnoreCaseAndClubIdAndIdNot(nombre, club.getId(), id)) {
+            throw new ConflictException("Ya existe otra sucursal '" + nombre + "' en este club");
+        }
+        if (desactivando) {
+            validarPuedeDesactivar(id);
+        }
+        // Mover una sucursal con grupos, canchas o encargados activos dejaría datos colgando
+        if (cambiaClub) {
+            validarPuedeDesactivar(id);
         }
 
-        // Validamos la dirección
-        validarDireccion(sucursalActualizada.getDireccion());
+        existente.setNombre(nombre);
+        existente.setDireccion(req.direccion().trim());
+        existente.setTelefono(req.telefono().trim());
+        existente.setClub(club);
+        existente.setActivo(quedaActivo);
 
-        // Validamos el teléfono
-        validarTelefono(sucursalActualizada.getTelefono());
-
-        // Si se cambia el club, validar que exista y esté activo
-        if (sucursalActualizada.getClub() != null &&
-                sucursalActualizada.getClub().getId() != null &&
-                !sucursalActualizada.getClub().getId().equals(sucursalExistente.getClub().getId())) {
-
-            Club club = validarClub(sucursalActualizada.getClub().getId());
-            sucursalExistente.setClub(club);
-        }
-
-        sucursalExistente.setNombre(sucursalActualizada.getNombre());
-        sucursalExistente.setDireccion(sucursalActualizada.getDireccion());
-        sucursalExistente.setTelefono(sucursalActualizada.getTelefono());
-        sucursalExistente.setActivo(sucursalActualizada.getActivo());
-
-        return sucursalRepo.save(sucursalExistente);
+        return sucursalRepository.save(existente);
     }
 
     @Override
     public void delete(Long id) {
-        Sucursal sucursal = sucursalRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException("Sucursal no encontrada con ID: " + id));
-
-        // Verificar si tiene grupos asociados
-        if (sucursalRepo.hasGruposAsociados(id)) {
-            throw new RuntimeException("No se puede desactivar la sucursal porque tiene grupos asociados");
+        Sucursal sucursal = findById(id);
+        if (Boolean.TRUE.equals(sucursal.getActivo())) {
+            validarPuedeDesactivar(id);
+            sucursal.setActivo(false);
+            sucursalRepository.save(sucursal);
         }
-
-        // Verificar si tiene canchas asociadas
-        if (sucursalRepo.hasCanchasAsociadas(id)) {
-            throw new RuntimeException("No se puede desactivar la sucursal porque tiene canchas asociadas");
-        }
-
-        // Verificar si tiene encargados asociados
-        if (sucursalRepo.hasEncargadosAsociados(id)) {
-            throw new RuntimeException("No se puede desactivar la sucursal porque tiene encargados asociados");
-        }
-
-        sucursal.setActivo(false);
-        sucursalRepo.save(sucursal);
     }
 
+    // ---------------- Búsquedas ----------------
     @Override
+    @Transactional(readOnly = true)
     public Sucursal findById(Long id) {
-        return sucursalRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException("Sucursal no encontrada con ID: " + id));
+        return sucursalRepository.findByIdWithClub(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Sucursal no encontrada con ID: " + id));
     }
 
     @Override
-    public Sucursal findByIdWithClub(Long id) {
-        return sucursalRepo.findByIdWithClub(id)
-                .orElseThrow(() -> new RuntimeException("Sucursal no encontrada con ID: " + id));
+    @Transactional(readOnly = true)
+    public List<Sucursal> search(SucursalFiltro f) {
+        Specification<Sucursal> spec = (root, query, cb) -> {
+            // Trae el club en la misma consulta (evita N+1), salvo en consultas de conteo
+            if (query.getResultType() != Long.class && query.getResultType() != long.class) {
+                root.fetch("club", JoinType.LEFT);
+            }
+
+            List<Predicate> p = new ArrayList<>();
+            if (f.clubId() != null) {
+                p.add(cb.equal(root.get("club").get("id"), f.clubId()));
+            }
+            if (f.activo() != null) {
+                p.add(cb.equal(root.get("activo"), f.activo()));
+            }
+            if (f.nombre() != null && !f.nombre().isBlank()) {
+                p.add(cb.like(cb.lower(root.get("nombre")), "%" + f.nombre().trim().toLowerCase() + "%"));
+            }
+            if (f.direccion() != null && !f.direccion().isBlank()) {
+                p.add(cb.like(cb.lower(root.get("direccion")), "%" + f.direccion().trim().toLowerCase() + "%"));
+            }
+            if (f.telefono() != null && !f.telefono().isBlank()) {
+                p.add(cb.equal(root.get("telefono"), f.telefono().trim()));
+            }
+            return cb.and(p.toArray(new Predicate[0]));
+        };
+
+        return sucursalRepository.findAll(spec, Sort.by("nombre").ascending());
     }
 
+    // ---------------- Estadísticas ----------------
     @Override
-    public Sucursal findByNombre(String nombre) {
-        return sucursalRepo.findByNombre(nombre)
-                .orElseThrow(() -> new RuntimeException("Sucursal no encontrada con nombre: " + nombre));
-    }
-
-    @Override
-    public List<Sucursal> findAll() {
-        return sucursalRepo.findAllByOrderByNombreAsc();
-    }
-
-    @Override
-    public List<Sucursal> findAllWithClub() {
-        return sucursalRepo.findAllWithClub();
-    }
-
-    @Override
-    public List<Sucursal> findActivas() {
-        return sucursalRepo.findByActivoTrueOrderByNombreAsc();
-    }
-
-    @Override
-    public List<Sucursal> findActivasWithClub() {
-        return sucursalRepo.findAllActivasWithClub();
-    }
-
-    @Override
-    public List<Sucursal> findByClub(Long clubId) {
-        return sucursalRepo.findByClubIdOrderByNombreAsc(clubId);
-    }
-
-    @Override
-    public List<Sucursal> findActivasByClub(Long clubId) {
-        return sucursalRepo.findActivasByClubIdOrderByNombreAsc(clubId);
-    }
-
-    @Override
-    public List<Sucursal> searchByNombre(String nombre) {
-        if (nombre == null || nombre.trim().isEmpty()) {
-            return findAll();
-        }
-        return sucursalRepo.findByNombreContainingIgnoreCase(nombre);
-    }
-
-    @Override
-    public List<Sucursal> searchByDireccion(String direccion) {
-        if (direccion == null || direccion.trim().isEmpty()) {
-            return findAll();
-        }
-        return sucursalRepo.findByDireccionContainingIgnoreCase(direccion);
-    }
-
-    @Override
-    public Sucursal findByTelefono(String telefono) {
-        return sucursalRepo.findByTelefono(telefono)
-                .orElseThrow(() -> new RuntimeException("Sucursal no encontrada con teléfono: " + telefono));
-    }
-
-    // Selects/Dropdowns
-    @Override
-    public List<Object[]> getSucursalesParaSelect() {
-        return sucursalRepo.findIdAndNombreByActivoTrue();
-    }
-
-    @Override
-    public List<Object[]> getSucursalesByClubParaSelect(Long clubId) {
-        return sucursalRepo.findIdAndNombreByClubIdAndActivoTrue(clubId);
-    }
-
-    @Override
+    @Transactional(readOnly = true)
     public EstadisticasSucursalDTO getEstadisticas() {
-        return EstadisticasSucursalDTO.builder()
-                .total(sucursalRepo.count())
-                .activas(sucursalRepo.countSucursalesActivas())
-                .inactivas(sucursalRepo.countSucursalesInactivas())
-                .sucursalesPorClub(sucursalRepo.countSucursalesByClub())
-                .sucursalesActivasPorClub(sucursalRepo.countSucursalesActivasByClub())
-                .build();
+        return new EstadisticasSucursalDTO(
+            sucursalRepository.count(),
+            sucursalRepository.countSucursalesActivas(),
+            sucursalRepository.countSucursalesInactivas(),
+            toConteos(sucursalRepository.countSucursalesByClub()),
+            toConteos(sucursalRepository.countSucursalesActivasByClub())
+        );
     }
 
-    @Override
-    public boolean existsById(Long id) {
-        return sucursalRepo.existsById(id);
+    private List<ConteoDTO> toConteos(List<Object[]> filas) {
+        return filas.stream()
+            .map(r -> new ConteoDTO(String.valueOf(r[0]), ((Number) r[1]).longValue()))
+        .toList();
     }
-
-    @Override
-    public boolean isActiva(Long id) {
-        Boolean activo = sucursalRepo.isSucursalActiva(id);
-        if (activo == null) {
-            throw new RuntimeException("Sucursal no encontrada con ID: " + id);
-        }
-        return activo;
-    }
+    
 }

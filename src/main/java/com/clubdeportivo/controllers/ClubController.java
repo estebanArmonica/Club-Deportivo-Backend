@@ -1,132 +1,144 @@
 package com.clubdeportivo.controllers;
 
-import com.clubdeportivo.dtos.club.EstadisticasClubDTO;
-import com.clubdeportivo.models.Club;
-import com.clubdeportivo.services.club.IClubService;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-
-import java.time.LocalDate;
+import java.net.URI;
 import java.util.List;
 
-@Slf4j
-@RestController
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import com.clubdeportivo.dtos.club.ClubFiltro;
+import com.clubdeportivo.dtos.club.ClubOpcionDTO;
+import com.clubdeportivo.dtos.club.ClubRequestDTO;
+import com.clubdeportivo.dtos.club.ClubResponseDTO;
+import com.clubdeportivo.dtos.club.EstadisticasClubDTO;
+import com.clubdeportivo.mappers.club.ClubMapper;
+import com.clubdeportivo.models.Club;
+import com.clubdeportivo.services.club.IClubService;
+
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j 
+@RestController 
 @RequestMapping("api/v1/clubes")
-@RequiredArgsConstructor
+@RequiredArgsConstructor 
 @Tag(name = "Clubes", description = "Endpoints for clubes")
 public class ClubController {
     private final IClubService clubService;
+    private final ClubMapper clubMapper;
 
-    // endpintos GET
-    @GetMapping("/list-all")
-    public ResponseEntity<List<Club>> getAll() {
-        return ResponseEntity.ok(clubService.findAll());
+    /**
+     * ============================================================
+     * Métodos GET
+     * ============================================================
+    */
+
+    /**
+     * Busca todos los clubes por filtros
+     * @param filtro -> filros a buscar por club
+     * @return       -> devuelve un objeto json
+    */
+    @GetMapping
+    public ResponseEntity<List<ClubResponseDTO>> getAll(ClubFiltro filtro) {
+        return ResponseEntity.ok(clubMapper.toResponseList(clubService.search(filtro)));
     }
 
-    @GetMapping("/list-club/{id}")
-    public ResponseEntity<Club> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(clubService.findById(id));
+    /**
+     * Busca un Club especifico por su ID
+     * @param id -> identificador del club
+     * @return   -> devuelve un objeto json
+    */
+    @GetMapping("/{id}")
+    public ResponseEntity<ClubResponseDTO> getById(@PathVariable Long id) {
+        return ResponseEntity.ok(clubMapper.toResponse(clubService.findById(id)));
     }
 
-    @GetMapping("/activos")
-    public ResponseEntity<List<Club>> getActivos() {
-        return ResponseEntity.ok(clubService.findActivos());
+    /** Lista liviana para combos/selects: solo clubes activos. */
+    @GetMapping("/opciones")
+    public ResponseEntity<List<ClubOpcionDTO>> getOpciones() {
+        var filtro = new ClubFiltro(true, null, null, null, null, null, null);
+        return ResponseEntity.ok(clubMapper.toOpcionesList(clubService.search(filtro)));
     }
 
-    @GetMapping("/buscar")
-    public ResponseEntity<List<Club>> search(@RequestParam(required = false) String nombre) {
-        return ResponseEntity.ok(clubService.searchByNombre(nombre));
+    /**
+     * ============================================================
+     * Método POST
+     * ============================================================
+    */
+ 
+    /**
+     * Creamos un nuevo club
+     * @param request -> datos para crear un nuevo club
+     * @return
+    */
+    @PostMapping
+    public ResponseEntity<ClubResponseDTO> create(@Valid @RequestBody ClubRequestDTO request) {
+        Club created = clubService.create(request);
+
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+            .path("/{id}")
+            .buildAndExpand(created.getId())
+        .toUri();
+
+        return ResponseEntity.created(location).body(clubMapper.toResponse(created));
     }
 
-    @GetMapping("/buscar-por-direccion")
-    public ResponseEntity<List<Club>> searchByDireccion(@RequestParam(required = false) String direccion) {
-        return ResponseEntity.ok(clubService.searchByDireccion(direccion));
+    /**
+     * ============================================================
+     * Método PUT
+     * ============================================================
+    */
+
+    /**
+     * Actualizamos un club en especifico
+     * @param id      -> identificador del club
+     * @param request -> datos opcionales que se pueden modificar de un club
+     * @return        -> devuelve un objeto json.
+    */
+    @PutMapping("/{id}")
+    public ResponseEntity<ClubResponseDTO> update(@PathVariable Long id, @Valid @RequestBody ClubRequestDTO request) {
+        return ResponseEntity.ok(clubMapper.toResponse(clubService.update(id, request)));
     }
 
-    @GetMapping("/nombre/{nombre}")
-    public ResponseEntity<Club> getByNombre(@PathVariable String nombre) {
-        return ResponseEntity.ok(clubService.findByNombre(nombre));
-    }
+    /**
+     * ============================================================
+     * Método DELETE
+     * ============================================================
+    */
 
-    @GetMapping("/cuit/{cuit}")
-    public ResponseEntity<Club> getByCuit(@PathVariable String cuit) {
-        return ResponseEntity.ok(clubService.findByCuit(cuit));
-    }
-
-    @GetMapping("/email/{email}")
-    public ResponseEntity<Club> getByEmail(@PathVariable String email) {
-        return ResponseEntity.ok(clubService.findByEmail(email));
-    }
-
-    @GetMapping("/fechas")
-    public ResponseEntity<List<Club>> getByFechas(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fin) {
-        return ResponseEntity.ok(clubService.findByFechCreacionBetween(inicio, fin));
-    }
-
-    @GetMapping("/creados-despues")
-    public ResponseEntity<List<Club>> getCreadosDespuesDe(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha) {
-        return ResponseEntity.ok(clubService.findActivosCreadosDespuesDe(fecha));
-    }
-
-    @PostMapping("/create-club")
-    public ResponseEntity<Club> create(@RequestBody Club club) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(clubService.create(club));
-    }
-
-    @PutMapping("/update-club/{id}")
-    public ResponseEntity<Club> update(@PathVariable Long id, @RequestBody Club club) {
-        return ResponseEntity.ok(clubService.update(id, club));
-    }
-
-    @DeleteMapping("/delete-club/{id}")
+    /**
+     * Elimina un objeto json de club
+     * @param id -> identificador a buscar
+     * @return   -> devuelve un 200 con el objeto eliminado
+    */
+    @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         clubService.deleteLogical(id);
         return ResponseEntity.noContent().build();
     }
 
-    // Selects y Estadisticas
-    @GetMapping("/select")
-    public ResponseEntity<List<Object[]>> getSelectOptions() {
-        return ResponseEntity.ok(clubService.getClubesParaSelect());
-    }
+    /**
+     * ============================================================
+     * Método GET de estadisticas
+     * ============================================================
+    */
 
-    @GetMapping("/select-con-cuit")
-    public ResponseEntity<List<Object[]>> getSelectOptionsWithCuit() {
-        return ResponseEntity.ok(clubService.getClubesConCuitParaSelect());
-    }
-
+    /**
+     * genera una estadisticas de varios clubes los cuales estén activos
+     * @return -> devuelve un objeto json
+    */
     @GetMapping("/estadisticas")
     public ResponseEntity<EstadisticasClubDTO> getEstadisticas() {
         return ResponseEntity.ok(clubService.getEstadisticas());
-    }
-
-    // validaciones
-    @GetMapping("/validar/{id}/activo")
-    public ResponseEntity<Boolean> isActivo(@PathVariable Long id) {
-        return ResponseEntity.ok(clubService.isActivo(id));
-    }
-
-    @GetMapping("/validar/existe/{id}")
-    public ResponseEntity<Boolean> existsById(@PathVariable Long id) {
-        return ResponseEntity.ok(clubService.existsById(id));
-    }
-
-    @GetMapping("/validar/email")
-    public ResponseEntity<Boolean> validarEmail(@RequestParam String email) {
-        return ResponseEntity.ok(clubService.existsByEmail(email));
-    }
-
-    @GetMapping("/validar/cuit")
-    public ResponseEntity<Boolean> validarCuit(@RequestParam String cuit) {
-        return ResponseEntity.ok(clubService.existsByCuit(cuit));
     }
 }

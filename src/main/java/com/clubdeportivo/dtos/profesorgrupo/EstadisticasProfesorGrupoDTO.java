@@ -1,25 +1,17 @@
 package com.clubdeportivo.dtos.profesorgrupo;
 
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
 import java.util.List;
 
-@Data
-@Builder
-@AllArgsConstructor
-@NoArgsConstructor
-public class EstadisticasProfesorGrupoDTO {
-    private Long total;
-    private Long activos;
-    private Long inactivos;
-    private List<Object[]> asignacionesPorGrupo;
-    private List<Object[]> asignacionesActivasPorGrupo;
-    private List<Object[]> asignacionesPorUsuario;
-    private List<Object[]> asignacionesActivasPorUsuario;
-    private List<Object[]> asignacionesPorCategoria;
-    private List<Object[]> asignacionesPorSucursal;
-    private List<Object[]> asignacionesPorMes;
-}
+import com.clubdeportivo.dtos.common.ConteoDTO;
+import com.clubdeportivo.dtos.common.ConteoMesDTO;
+
+public record EstadisticasProfesorGrupoDTO(
+    Long total, Long activos, Long inactivos,
+    List<ConteoDTO> porGrupo,
+    List<ConteoDTO> activasPorGrupo,
+    List<ConteoDTO> porProfesor,
+    List<ConteoDTO> activasPorProfesor,
+    List<ConteoDTO> porCategoria,
+    List<ConteoDTO> porSucursal,
+    List<ConteoMesDTO> porMes
+) {}

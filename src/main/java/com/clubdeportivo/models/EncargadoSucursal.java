@@ -1,11 +1,10 @@
 package com.clubdeportivo.models;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
-
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.MapsId;
 import jakarta.persistence.EmbeddedId;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
@@ -41,14 +40,14 @@ public class EncargadoSucursal {
     @Builder.Default
     private Boolean activo = true;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JsonProperty("id_sucursal")
-    @JoinColumn(name = "id_sucursal", insertable = false, updatable = false)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @MapsId("idSucursal")
+    @JoinColumn(name = "id_sucursal")
     private Sucursal sucursal;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JsonProperty("id_encargado")
-    @JoinColumn(name = "id_encargado", insertable = false, updatable = false)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @MapsId("idEncargado")
+    @JoinColumn(name = "id_encargado")
     private Usuario user;
 
     // sub-clase

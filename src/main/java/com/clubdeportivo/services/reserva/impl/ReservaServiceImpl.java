@@ -1,6 +1,29 @@
 package com.clubdeportivo.services.reserva.impl;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.clubdeportivo.dtos.common.ConteoDTO;
+import com.clubdeportivo.dtos.common.ConteoMesDTO;
 import com.clubdeportivo.dtos.reserva.EstadisticasReservaDTO;
+import com.clubdeportivo.dtos.reserva.ReservaCreateDTO;
+import com.clubdeportivo.dtos.reserva.ReservaFiltro;
+import com.clubdeportivo.dtos.reserva.ReservaUpdateDTO;
+import com.clubdeportivo.errors.BusinessRuleException;
+import com.clubdeportivo.errors.ConflictException;
+import com.clubdeportivo.errors.ResourceNotFoundException;
 import com.clubdeportivo.models.Cancha;
 import com.clubdeportivo.models.Equipo;
 import com.clubdeportivo.models.Reserva;
@@ -8,365 +31,266 @@ import com.clubdeportivo.repositories.ICanchaRepository;
 import com.clubdeportivo.repositories.IEquipoRepository;
 import com.clubdeportivo.repositories.IReservaRepository;
 import com.clubdeportivo.services.reserva.IReservaService;
+
+import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
-import java.time.LocalTime;
-import java.util.List;
-
-@Slf4j
-@Service
-@Transactional
-@RequiredArgsConstructor
+@Slf4j 
+@Service 
+@Transactional 
+@RequiredArgsConstructor 
 public class ReservaServiceImpl implements IReservaService {
+    private static final ZoneId ZONA = ZoneId.of("America/Santiago");
 
-    private final IReservaRepository reservaRepo;
+    private static final String PENDIENTE  = "pendiente";
+    private static final String CONFIRMADA = "confirmada";
+    private static final String CANCELADA  = "cancelada";
+    private static final String COMPLETADA = "completada";
+
+    /** Transiciones permitidas. cancelada y completada son estados finales. */
+    private static final Map<String, Set<String>> TRANSICIONES = Map.of(
+        PENDIENTE,  Set.of(CONFIRMADA, CANCELADA),
+        CONFIRMADA, Set.of(COMPLETADA, CANCELADA),
+        CANCELADA,  Set.of(),
+        COMPLETADA, Set.of()
+    );
+
+    private final IReservaRepository reservaRepository;
     private final IEquipoRepository equipoRepository;
-    private final ICanchaRepository canchaRepo;
+    private final ICanchaRepository canchaRepository;
 
-    /**
-     * Validaciones privadas
-     */
-    private void validarHorario(LocalTime horaInicio, LocalTime horaFin) {
-        if (horaInicio == null || horaFin == null) {
-            throw new RuntimeException("La hora de inicio y fin son obligatorias");
-        }
-
-        if (horaInicio.isAfter(horaFin)) {
-            throw new RuntimeException("La hora de inicio no puede ser después de la hora de fin");
-        }
-
-        if (horaInicio.equals(horaFin)) {
-            throw new RuntimeException("La hora de inicio y fin no pueden ser iguales");
+    // ---------------- Helpers privados ----------------
+    private void validarHorario(LocalTime inicio, LocalTime fin) {
+        if (!inicio.isBefore(fin)) {
+            throw new BusinessRuleException("La hora de inicio debe ser anterior a la hora de fin");
         }
     }
 
-    private void validarEstado(String estado) {
-        if (estado == null || estado.trim().isEmpty()) {
-            throw new RuntimeException("El estado es obligatorio");
-        }
-
-        String estadoUpper = estado.toUpperCase();
-        if (!estadoUpper.equals("PENDIENTE") &&
-                !estadoUpper.equals("CONFIRMADA") &&
-                !estadoUpper.equals("CANCELADA") &&
-                !estadoUpper.equals("COMPLETADA")) {
-            throw new RuntimeException("Estado no válido. Debe ser: PENDIENTE, CONFIRMADA, CANCELADA o COMPLETADA");
+    private void validarFechaNoPasada(LocalDate fecha) {
+        if (fecha.isBefore(LocalDate.now(ZONA))) {
+            throw new BusinessRuleException("No se puede reservar en una fecha pasada");
         }
     }
 
-    private Equipo validarEquipo(Long equipoId) {
-        if (equipoId == null) {
-            throw new RuntimeException("La reserva debe tener un equipo asociado");
+    private Equipo resolverEquipo(Long id) {
+        Equipo e = equipoRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Equipo no encontrado con ID: " + id));
+        if (!Boolean.TRUE.equals(e.getActivo())) {
+            throw new BusinessRuleException("No se puede reservar para un equipo inactivo");
         }
-
-        Equipo equipo = equipoRepository.findById(equipoId)
-                .orElseThrow(() -> new RuntimeException("Equipo no encontrado con ID: " + equipoId));
-
-        if (!equipo.getActivo()) {
-            throw new RuntimeException("No se puede crear una reserva para un equipo inactivo");
-        }
-
-        return equipo;
+        return e;
     }
 
-    private Cancha validarCancha(Long canchaId) {
-        if (canchaId == null) {
-            throw new RuntimeException("La reserva debe tener una cancha asociada");
+    private Cancha resolverCancha(Long id) {
+        Cancha c = canchaRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Cancha no encontrada con ID: " + id));
+        if (!Boolean.TRUE.equals(c.getDisponible())) {
+            throw new BusinessRuleException("No se puede reservar una cancha no disponible");
         }
-
-        Cancha cancha = canchaRepo.findById(canchaId)
-                .orElseThrow(() -> new RuntimeException("Cancha no encontrada con ID: " + canchaId));
-
-        if (!cancha.getDisponible()) {
-            throw new RuntimeException("No se puede crear una reserva para una cancha no disponible");
-        }
-
-        return cancha;
+        return c;
     }
 
-    /**
-     * CRUD
-     */
+    /** excluirId = -1L al crear (ningún ID es negativo; null rompería la consulta). */
+    private void validarCanchaLibre(Long canchaId, LocalDate fecha, LocalTime inicio, LocalTime fin, Long excluirId) {
+        if (Boolean.TRUE.equals(reservaRepository.existsReservaEnHorario(
+                canchaId, fecha, inicio, fin, excluirId))) {
+            throw new ConflictException("La cancha no está disponible en el horario solicitado");
+        }
+    }
 
+    private String normalizarEstado(String estado) {
+        String e = estado.trim().toLowerCase();
+        if (!TRANSICIONES.containsKey(e)) {
+            throw new BusinessRuleException(
+                    "Estado no válido. Debe ser: pendiente, confirmada, cancelada o completada");
+        }
+        return e;
+    }
+
+    // ---------------- CRUD ----------------
     @Override
-    public Reserva create(Reserva reserva) {
-        // Validar horario
-        validarHorario(reserva.getHoraReserva(), reserva.getHoraFin());
+    public Reserva create(ReservaCreateDTO req) {
+        validarHorario(req.horaReserva(), req.horaFin());
+        validarFechaNoPasada(req.fechReserva());
+        Equipo equipo = resolverEquipo(req.equipoId());
+        Cancha cancha = resolverCancha(req.canchaId());
+        validarCanchaLibre(cancha.getId(), req.fechReserva(), req.horaReserva(), req.horaFin(), -1L);
 
-        // Validar estado
-        validarEstado(reserva.getEstado());
+        Reserva reserva = Reserva.builder()
+                .fechReserva(req.fechReserva())
+                .horaReserva(req.horaReserva())
+                .horaFin(req.horaFin())
+                .estado(PENDIENTE)                           // siempre nace pendiente
+                .fechCreacion(LocalDate.now(ZONA))
+                .observaciones(req.observaciones() != null ? req.observaciones() : "")
+                .equipo(equipo)
+                .cancha(cancha)
+                .build();
 
-        // Validar equipo
-        Long equipoId = reserva.getEquipo() != null ? reserva.getEquipo().getId() : null;
-        Equipo equipo = validarEquipo(equipoId);
-
-        // Validar cancha
-        Long canchaId = reserva.getCancha() != null ? reserva.getCancha().getId() : null;
-        Cancha cancha = validarCancha(canchaId);
-
-        // Si no se especifica fecha de creación, usar la actual
-        if (reserva.getFechCreacion() == null) {
-            reserva.setFechCreacion(LocalDate.now());
-        }
-
-        // Verificar que la cancha esté disponible en el horario solicitado
-        if (!reservaRepo.isCanchaDisponibleEnHorario(
-                canchaId,
-                reserva.getFechCreacion(),
-                reserva.getHoraReserva(),
-                reserva.getHoraFin())) {
-            throw new RuntimeException("La cancha no está disponible en el horario solicitado");
-        }
-
-        // Validar observaciones (si es null, asignar vacío)
-        if (reserva.getObservaciones() == null) {
-            reserva.setObservaciones("");
-        }
-
-        reserva.setEquipo(equipo);
-        reserva.setCancha(cancha);
-
-        return reservaRepo.save(reserva);
+        return reservaRepository.save(reserva);
     }
 
     @Override
-    public Reserva update(Long id, Reserva reservaActualizada) {
-        Reserva reservaExistente = reservaRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException("Reserva no encontrada con ID: " + id));
+    public Reserva update(Long id, ReservaUpdateDTO req) {
+        Reserva existente = findById(id);
 
-        // Si la reserva está cancelada o completada, no se puede modificar
-        if (reservaExistente.getEstado().equalsIgnoreCase("CANCELADA") ||
-                reservaExistente.getEstado().equalsIgnoreCase("COMPLETADA")) {
-            throw new RuntimeException("No se puede modificar una reserva " +
-                    reservaExistente.getEstado().toLowerCase());
+        if (CANCELADA.equals(existente.getEstado()) || COMPLETADA.equals(existente.getEstado())) {
+            throw new ConflictException("No se puede modificar una reserva " + existente.getEstado());
+        }
+        validarHorario(req.horaReserva(), req.horaFin());
+
+        // Solo se exige fecha futura si la fecha cambió
+        if (!existente.getFechReserva().equals(req.fechReserva())) {
+            validarFechaNoPasada(req.fechReserva());
         }
 
-        // Validar horario
-        validarHorario(reservaActualizada.getHoraReserva(), reservaActualizada.getHoraFin());
+        // Equipo y cancha se revalidan solo si cambiaron
+        Equipo equipo = existente.getEquipo().getId().equals(req.equipoId())
+                ? existente.getEquipo()
+                : resolverEquipo(req.equipoId());
+        Cancha cancha = existente.getCancha().getId().equals(req.canchaId())
+                ? existente.getCancha()
+                : resolverCancha(req.canchaId());
 
-        // Validar estado
-        validarEstado(reservaActualizada.getEstado());
+        // Excluye la propia reserva: antes chocaba consigo misma
+        validarCanchaLibre(cancha.getId(), req.fechReserva(), req.horaReserva(), req.horaFin(), id);
 
-        // Si se cambia la cancha, validar que exista y esté disponible
-        Long nuevaCanchaId = reservaActualizada.getCancha() != null ?
-                reservaActualizada.getCancha().getId() : null;
-        Long canchaActualId = reservaExistente.getCancha().getId();
+        existente.setFechReserva(req.fechReserva());
+        existente.setHoraReserva(req.horaReserva());
+        existente.setHoraFin(req.horaFin());
+        existente.setEquipo(equipo);
+        existente.setCancha(cancha);
+        existente.setObservaciones(req.observaciones() != null ? req.observaciones() : "");
 
-        if (nuevaCanchaId != null && !nuevaCanchaId.equals(canchaActualId)) {
-            Cancha cancha = validarCancha(nuevaCanchaId);
-
-            // Verificar disponibilidad en la nueva cancha
-            LocalDate fecha = reservaActualizada.getFechCreacion() != null ?
-                    reservaActualizada.getFechCreacion() :
-                    reservaExistente.getFechCreacion();
-
-            if (!reservaRepo.isCanchaDisponibleEnHorario(
-                    nuevaCanchaId,
-                    fecha,
-                    reservaActualizada.getHoraReserva(),
-                    reservaActualizada.getHoraFin())) {
-                throw new RuntimeException("La cancha no está disponible en el horario solicitado");
-            }
-
-            reservaExistente.setCancha(cancha);
-        }
-
-        // Si se cambia la fecha, verificar disponibilidad
-        if (reservaActualizada.getFechCreacion() != null &&
-                !reservaActualizada.getFechCreacion().equals(reservaExistente.getFechCreacion())) {
-
-            Long canchaIdFinal = nuevaCanchaId != null ? nuevaCanchaId : canchaActualId;
-
-            if (!reservaRepo.isCanchaDisponibleEnHorario(
-                    canchaIdFinal,
-                    reservaActualizada.getFechCreacion(),
-                    reservaActualizada.getHoraReserva(),
-                    reservaActualizada.getHoraFin())) {
-                throw new RuntimeException("La cancha no está disponible en la fecha solicitada");
-            }
-
-            reservaExistente.setFechCreacion(reservaActualizada.getFechCreacion());
-        } else if (nuevaCanchaId != null && !nuevaCanchaId.equals(canchaActualId)) {
-            // Si solo cambió la cancha, ya validamos arriba
-        } else {
-            // Verificar disponibilidad con los mismos datos (por si cambió horario)
-            Long canchaIdFinal = nuevaCanchaId != null ? nuevaCanchaId : canchaActualId;
-            LocalDate fecha = reservaActualizada.getFechCreacion() != null ?
-                    reservaActualizada.getFechCreacion() :
-                    reservaExistente.getFechCreacion();
-
-            if (!reservaRepo.isCanchaDisponibleEnHorario(
-                    canchaIdFinal,
-                    fecha,
-                    reservaActualizada.getHoraReserva(),
-                    reservaActualizada.getHoraFin())) {
-                throw new RuntimeException("La cancha no está disponible en el horario solicitado");
-            }
-        }
-
-        // Si se cambia el equipo, validar que exista y esté activo
-        Long nuevoEquipoId = reservaActualizada.getEquipo() != null ?
-                reservaActualizada.getEquipo().getId() : null;
-        Long equipoActualId = reservaExistente.getEquipo().getId();
-
-        if (nuevoEquipoId != null && !nuevoEquipoId.equals(equipoActualId)) {
-            Equipo equipo = validarEquipo(nuevoEquipoId);
-            reservaExistente.setEquipo(equipo);
-        }
-
-        reservaExistente.setHoraReserva(reservaActualizada.getHoraReserva());
-        reservaExistente.setHoraFin(reservaActualizada.getHoraFin());
-        reservaExistente.setEstado(reservaActualizada.getEstado());
-        reservaExistente.setObservaciones(reservaActualizada.getObservaciones());
-
-        return reservaRepo.save(reservaExistente);
+        return reservaRepository.save(existente);
     }
 
     @Override
     public Reserva cambiarEstado(Long id, String nuevoEstado) {
-        Reserva reserva = reservaRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException("Reserva no encontrada con ID: " + id));
+        Reserva reserva = findById(id);
+        String destino = normalizarEstado(nuevoEstado);
+        String actual = reserva.getEstado().toLowerCase();
 
-        validarEstado(nuevoEstado);
-
-        // Si la reserva ya está cancelada o completada, no se puede cambiar
-        if (reserva.getEstado().equalsIgnoreCase("CANCELADA") ||
-                reserva.getEstado().equalsIgnoreCase("COMPLETADA")) {
-            throw new RuntimeException("No se puede cambiar el estado de una reserva " +
-                    reserva.getEstado().toLowerCase());
+        if (!TRANSICIONES.getOrDefault(actual, Set.of()).contains(destino)) {
+            throw new ConflictException("No se puede pasar de '" + actual + "' a '" + destino + "'");
         }
 
-        reserva.setEstado(nuevoEstado.toUpperCase());
-        return reservaRepo.save(reserva);
+        reserva.setEstado(destino);
+        return reservaRepository.save(reserva);
     }
 
     @Override
-    public Reserva cancelar(Long id) {
-        return cambiarEstado(id,"CANCELADA");
-    }
+    public void delete(Long id) {
+        Reserva reserva = findById(id);
 
-    @Override
-    public Reserva completar(Long id) {
-        return cambiarEstado(id,"COMPLETADA");
-    }
-
-    @Override
-    public void deleteReserva(Long id) {
-        if(!reservaRepo.existsById(id)) {
-            throw new RuntimeException("Rserva no econtrada con ID: " + id);
+        // Las reservas confirmadas o completadas son historial: se cancelan, no se borran
+        String estado = reserva.getEstado().toLowerCase();
+        if (!PENDIENTE.equals(estado) && !CANCELADA.equals(estado)) {
+            throw new ConflictException("No se puede eliminar una reserva " + estado
+                    + "; cancélela en su lugar");
         }
-        reservaRepo.deleteById(id);
+        reservaRepository.delete(reserva);
     }
 
+    // ---------------- Búsquedas ----------------
     @Override
+    @Transactional(readOnly = true)
     public Reserva findById(Long id) {
-        return reservaRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException("Reserva no encontrada con ID: " + id));
+        return reservaRepository.findByIdWithEquipoAndCancha(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Reserva no encontrada con ID: " + id));
     }
 
     @Override
-    public Reserva findByIdWithEquipoAndCancha(Long id) {
-        return reservaRepo.findByIdWithEquipoAndCancha(id)
-                .orElseThrow(() -> new RuntimeException("Reserva no encontrada con ID: " + id));
+    @Transactional(readOnly = true)
+    public List<Reserva> search(ReservaFiltro f) {
+        return reservaRepository.findAll(buildSpec(f),
+                Sort.by(Sort.Order.desc("fechReserva"), Sort.Order.asc("horaReserva")));
     }
 
     @Override
-    public Reserva findByIdWithAllRelations(Long id) {
-        return reservaRepo.findByIdWithAllRelations(id)
-                .orElseThrow(() -> new RuntimeException("Reserva no encontrada con ID: " + id));
+    @Transactional(readOnly = true)
+    public Page<Reserva> search(ReservaFiltro f, Pageable pageable) {
+        return reservaRepository.findAll(buildSpec(f), pageable);
     }
 
-    @Override
-    public List<Reserva> findAll() {
-        return reservaRepo.findAllOrderByFechaHora();
-    }
-
-    @Override
-    public List<Reserva> findAllWithEquipoAndCancha() {
-        return reservaRepo.findAllWithEquipoAndCancha();
-    }
-
-    @Override
-    public List<Reserva> findByEstado(String estado) {
-        return reservaRepo.findByEstadoOrderByFechaDesc(estado);
-    }
-
-    @Override
-    public List<Reserva> findByEstadoWithEquipoAndCancha(String estado) {
-        return reservaRepo.findByEstadoWithEquipoAndCancha(estado);
-    }
-
-    @Override
-    public List<Reserva> findByEquipo(Long equipoId) {
-        return reservaRepo.findByEquipoIdOrderByFechaHora(equipoId);
-    }
-
-    @Override
-    public List<Reserva> findActivasByEquipo(Long equipoId) {
-        return reservaRepo.findActivasByEquipoId(equipoId);
-    }
-
-    @Override
-    public List<Reserva> findByCancha(Long canchaId) {
-        return reservaRepo.findByCanchaIdOrderByFechaHora(canchaId);
-    }
-
-    @Override
-    public List<Reserva> findActivasByCancha(Long canchaId) {
-        return reservaRepo.findActivasByCanchaId(canchaId);
-    }
-
-    @Override
-    public List<Reserva> findByCanchaAndFecha(Long canchaId, LocalDate fecha) {
-        return reservaRepo.findByCanchaIdAndFecha(canchaId, fecha);
-    }
-
-    @Override
-    public List<Reserva> findByFechasBetween(LocalDate fechaInicio, LocalDate fechaFin) {
-        if (fechaInicio == null || fechaFin == null) {
-            throw new RuntimeException("La fecha de inicio y fin son obligatorias");
+    private Specification<Reserva> buildSpec(ReservaFiltro f) {
+        if ((f.desde() == null) != (f.hasta() == null)) {
+            throw new BusinessRuleException("Debe indicar desde y hasta juntos");
+        }
+        if (f.desde() != null && f.desde().isAfter(f.hasta())) {
+            throw new BusinessRuleException("'desde' no puede ser posterior a 'hasta'");
+        }
+        if (f.fecha() != null && f.desde() != null) {
+            throw new BusinessRuleException("Use 'fecha' o 'desde+hasta', no ambos");
         }
 
-        if (fechaInicio.isAfter(fechaFin)) {
-            throw new RuntimeException("La fecha de inicio no puede ser después de la fecha de fin");
+        return (root, query, cb) -> {
+            // Trae equipo y cancha en la misma consulta (evita N+1), salvo en consultas de conteo
+            if (query.getResultType() != Long.class && query.getResultType() != long.class) {
+                root.fetch("equipo", JoinType.LEFT);
+                root.fetch("cancha", JoinType.LEFT);
+            }
+
+            List<Predicate> p = new ArrayList<>();
+            if (f.equipoId() != null) {
+                p.add(cb.equal(root.get("equipo").get("id"), f.equipoId()));
+            }
+            if (f.canchaId() != null) {
+                p.add(cb.equal(root.get("cancha").get("id"), f.canchaId()));
+            }
+            if (f.sucursalId() != null) {
+                p.add(cb.equal(root.get("cancha").get("sucursal").get("id"), f.sucursalId()));
+            }
+            if (f.clubId() != null) {
+                p.add(cb.equal(root.get("cancha").get("sucursal").get("club").get("id"), f.clubId()));
+            }
+            if (f.estado() != null && !f.estado().isBlank()) {
+                p.add(cb.equal(root.get("estado"), f.estado().trim().toLowerCase()));
+            }
+            if (f.fecha() != null) {
+                p.add(cb.equal(root.get("fechReserva"), f.fecha()));
+            }
+            if (f.desde() != null) {
+                p.add(cb.between(root.<LocalDate>get("fechReserva"), f.desde(), f.hasta()));
+            }
+            return cb.and(p.toArray(new Predicate[0]));
+        };
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isCanchaDisponible(Long canchaId, LocalDate fecha, LocalTime inicio, LocalTime fin) {
+        validarHorario(inicio, fin);
+        if (!canchaRepository.existsById(canchaId)) {
+            throw new ResourceNotFoundException("Cancha no encontrada con ID: " + canchaId);
         }
-
-        return reservaRepo.findByFechCreacionBetween(fechaInicio, fechaFin);
+        return !Boolean.TRUE.equals(reservaRepository.existsReservaEnHorario(canchaId, fecha, inicio, fin, -1L));
     }
 
+    // ---------------- Estadísticas ----------------
     @Override
-    public List<Reserva> findBySucursal(Long sucursalId) {
-        return reservaRepo.findBySucursalId(sucursalId);
-    }
-
-    @Override
-    public List<Reserva> findByClub(Long clubId) {
-        return reservaRepo.findByClubId(clubId);
-    }
-
-    @Override
-    public boolean isCanchaDisponible(Long canchaId, LocalDate fecha, LocalTime horaInicio, LocalTime horaFin) {
-        validarHorario(horaInicio, horaFin);
-        return reservaRepo.isCanchaDisponibleEnHorario(canchaId, fecha, horaInicio, horaFin);
-    }
-
-    @Override
-    public boolean hasReservasActivas(Long equipoId) {
-        return reservaRepo.hasReservasActivas(equipoId);
-    }
-
-    @Override
+    @Transactional(readOnly = true)
     public EstadisticasReservaDTO getEstadisticas() {
-        return EstadisticasReservaDTO.builder()
-                .total(reservaRepo.count())
-                .reservasPorEstado(reservaRepo.countReservasByEstado())
-                .reservasPorCancha(reservaRepo.countReservasByCancha())
-                .reservasPorEquipo(reservaRepo.countReservasByEquipo())
-                .reservasPorMes(reservaRepo.countReservasByMes())
-                .build();
+        return new EstadisticasReservaDTO(
+            reservaRepository.count(),
+            toConteos(reservaRepository.countReservasByEstado()),
+            toConteos(reservaRepository.countReservasByCancha()),
+            toConteos(reservaRepository.countReservasByEquipo()),
+            reservaRepository.countReservasByMes().stream()
+                .map(r -> new ConteoMesDTO(
+                    ((Number) r[0]).intValue(),
+                    ((Number) r[1]).intValue(),
+                    ((Number) r[2]).longValue())
+                )
+            .toList()
+        );
+    }
+
+    private List<ConteoDTO> toConteos(List<Object[]> filas) {
+        return filas.stream()
+            .map(r -> new ConteoDTO(String.valueOf(r[0]), ((Number) r[1]).longValue()))
+        .toList();
     }
 }

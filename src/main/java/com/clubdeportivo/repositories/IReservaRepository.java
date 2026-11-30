@@ -2,6 +2,7 @@ package com.clubdeportivo.repositories;
 
 import com.clubdeportivo.models.Reserva;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -12,7 +13,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface IReservaRepository extends JpaRepository<Reserva, Long> {
+public interface IReservaRepository extends JpaRepository<Reserva, Long>, JpaSpecificationExecutor<Reserva>  {
     // ============================================================
     // BÚSQUEDAS BÁSICAS
     // ============================================================
@@ -281,12 +282,9 @@ public interface IReservaRepository extends JpaRepository<Reserva, Long> {
     /**
      * Contar reservas por mes
      */
-    @Query("SELECT EXTRACT(YEAR FROM r.fechCreacion) AS anio, " +
-            "EXTRACT(MONTH FROM r.fechCreacion) AS mes, " +
-            "COUNT(r) AS total " +
-            "FROM Reserva r " +
-            "GROUP BY anio, mes " +
-            "ORDER BY anio DESC, mes DESC")
+    @Query("SELECT EXTRACT(YEAR FROM r.fechReserva) AS anio, " +
+        "EXTRACT(MONTH FROM r.fechReserva) AS mes, COUNT(r) AS total " +
+        "FROM Reserva r GROUP BY anio, mes ORDER BY anio DESC, mes DESC")
     List<Object[]> countReservasByMes();
 
     /**
@@ -303,16 +301,14 @@ public interface IReservaRepository extends JpaRepository<Reserva, Long> {
     /**
      * Verificar si una cancha está disponible en un horario específico
      */
-    @Query("SELECT CASE WHEN COUNT(r) = 0 THEN true ELSE false END " +
-            "FROM Reserva r " +
-            "WHERE r.cancha.id = :canchaId " +
-            "AND r.fechCreacion = :fecha " +
-            "AND r.estado != 'cancelada' " +
-            "AND ((r.horaReserva < :horaFin AND r.horaFin > :horaInicio))")
-    Boolean isCanchaDisponibleEnHorario(@Param("canchaId") Long canchaId,
-                                        @Param("fecha") LocalDate fecha,
-                                        @Param("horaInicio") LocalTime horaInicio,
-                                        @Param("horaFin") LocalTime horaFin);
+    @Query("SELECT CASE WHEN COUNT(r) > 0 THEN true ELSE false END " +
+        "FROM Reserva r " +
+        "WHERE r.cancha.id = :canchaId " +
+        "AND r.fechReserva = :fecha " +
+        "AND r.estado <> 'cancelada' " +
+        "AND r.horaReserva < :horaFin AND r.horaFin > :horaInicio " +
+        "AND r.id <> :id")
+    Boolean existsReservaEnHorario(@Param("canchaId") Long canchaId, @Param("fecha") LocalDate fecha, @Param("horaInicio") LocalTime horaInicio, @Param("horaFin") LocalTime horaFin, @Param("id") Long id);
 
     /**
      * Verificar si un equipo tiene reservas activas

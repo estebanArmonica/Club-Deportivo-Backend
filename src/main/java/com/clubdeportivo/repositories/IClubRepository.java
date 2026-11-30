@@ -2,6 +2,7 @@ package com.clubdeportivo.repositories;
 
 import com.clubdeportivo.models.Club;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -11,7 +12,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface IClubRepository extends JpaRepository<Club, Long> {
+public interface IClubRepository extends JpaRepository<Club, Long>, JpaSpecificationExecutor<Club> {
     // ============================================================
     // BÚSQUEDAS BÁSICAS
     // ============================================================
@@ -41,6 +42,15 @@ public interface IClubRepository extends JpaRepository<Club, Long> {
      */
     Boolean existsByNombre(String nombre);
 
+    Boolean existsByNombreIgnoreCase(String nombre);
+    Boolean existsByNombreIgnoreCaseAndIdNot(String nombre, Long id);
+
+    Boolean existsByCuit(String cuit);
+    Boolean existsByCuitAndIdNot(String cuit, Long id);
+
+    Boolean existsByEmailIgnoreCase(String email);
+    Boolean existsByEmailIgnoreCaseAndIdNot(String email, Long id);
+
     /**
      * Verificar si existe un club por nombre (ignorando un ID específico)
      */
@@ -69,22 +79,9 @@ public interface IClubRepository extends JpaRepository<Club, Long> {
     Optional<Club> findByTelefono(String telefono);
 
     /**
-     * Verificar si existe un club por CUIT
-     */
-    Boolean existsByCuit(String cuit);
-
-    /**
      * Verificar si existe un club por email
      */
     Boolean existsByEmail(String email);
-
-    /**
-     * Verificar si existe un club por CUIT (ignorando un ID específico)
-     */
-    @Query("SELECT CASE WHEN COUNT(c) > 0 THEN true ELSE false END " +
-            "FROM Club c " +
-            "WHERE c.cuit = :cuit AND c.id != :id")
-    Boolean existsByCuitAndIdNot(@Param("cuit") String cuit, @Param("id") Long id);
 
     /**
      * Verificar si existe un club por email (ignorando un ID específico)

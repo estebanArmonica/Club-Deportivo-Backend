@@ -1,161 +1,169 @@
 package com.clubdeportivo.controllers;
 
-import com.clubdeportivo.dtos.clase.EstadisticasClaseDTO;
-import com.clubdeportivo.models.Clase;
-import com.clubdeportivo.services.clase.IClaseService;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-
-import java.time.LocalDate;
-import java.time.LocalTime;
+import java.net.URI;
 import java.util.List;
 
-@Slf4j
-@RestController
+import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
+import org.springframework.data.web.PageableDefault;
+
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import com.clubdeportivo.dtos.clase.ClaseFiltro;
+import com.clubdeportivo.dtos.clase.ClasePatchDTO;
+import com.clubdeportivo.dtos.clase.ClaseRequestDTO;
+import com.clubdeportivo.dtos.clase.ClaseResponseDTO;
+import com.clubdeportivo.dtos.clase.EstadisticasClaseDTO;
+import com.clubdeportivo.mappers.clase.ClaseMapper;
+import com.clubdeportivo.models.Clase;
+import com.clubdeportivo.services.clase.IClaseService;
+
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j 
+@RestController 
 @RequestMapping("api/v1/clases")
-@RequiredArgsConstructor
+@RequiredArgsConstructor 
 @Tag(name = "Clases", description = "Endpoints for clases")
 public class ClaseController {
     private final IClaseService claseService;
+    private final ClaseMapper claseMapper;
 
-    // Metodo GET
-    @GetMapping("/list-all")
-    public ResponseEntity<List<Clase>> getAll() {
-        return ResponseEntity.ok(claseService.findAllWithGrupo());
+    /**
+     * ==============================================================
+     * Métodos GET
+     * ==============================================================
+    */
+
+    /**
+     * Lista todas las clases pero a su vez tiene filtros que son opcionales pero estos 
+     * se pueden combinar
+     * @param filtro -> filtros opcionales 
+     * @return       -> devuelve una lista json
+    */
+    @GetMapping
+    public ResponseEntity<List<ClaseResponseDTO>> getAll(ClaseFiltro filtro) {
+        return ResponseEntity.ok(claseMapper.toResponseList(claseService.search(filtro)));
     }
 
-    @GetMapping("/activas")
-    public ResponseEntity<List<Clase>> getActivas() {
-        return ResponseEntity.ok(claseService.findActivasWithGrupo());
+    /**
+     * deuelve una lista paginadas de todas las clases
+     * @param filtro   -> filtros opcionales
+     * @param pageable -> page min y max de muestra de datos
+     * @return         -> devuelve una lista paginada 
+    */
+    @GetMapping(params = "page")
+    public ResponseEntity<Page<ClaseResponseDTO>> getPage(ClaseFiltro filtro, @PageableDefault(size = 20, sort = "fechClase", direction = Sort.Direction.DESC) Pageable pageable) {
+        return ResponseEntity.ok(claseService.search(filtro, pageable).map(claseMapper::toResponse));
     }
 
-    @GetMapping("/list-clase/{id}")
-    public ResponseEntity<Clase> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(claseService.findByIdWithAllRelations(id));
+    /**
+     * Busca una clase por su ID 
+     * @param id -> identificador de la clase a buscar
+     * @return   -> devuelve una lista del id 
+    */
+    @GetMapping("/{id}")
+    public ResponseEntity<ClaseResponseDTO> getById(@PathVariable Long id) {
+        return ResponseEntity.ok(claseMapper.toResponse(claseService.findById(id)));
     }
 
-    @GetMapping("/estado/{estado}")
-    public ResponseEntity<List<Clase>> getByEstado(@PathVariable String estado) {
-        return ResponseEntity.ok(claseService.findByEstado(estado));
+    /**
+     * ==============================================================
+     * Método POST
+     * ==============================================================
+    */
+
+    /**
+     * creamos una nueva clase para los alumnos
+     * @param request -> datos para crear una clase
+     * @return        -> devuelve un nuevo objeto json creado
+    */
+    @PostMapping
+    public ResponseEntity<ClaseResponseDTO> create(@Valid @RequestBody ClaseRequestDTO request) {
+        Clase created = claseService.create(request);
+
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+            .path("/{id}")
+            .buildAndExpand(created.getId())
+        .toUri();
+
+        return ResponseEntity.created(location).body(claseMapper.toResponse(created));
     }
 
-    @GetMapping("/grupo/{grupoId}")
-    public ResponseEntity<List<Clase>> getByGrupo(@PathVariable Long grupoId) {
-        return ResponseEntity.ok(claseService.findActivasByGrupo(grupoId));
+    /**
+     * ==============================================================
+     * Método PUT
+     * ==============================================================
+    */
+
+    /**
+     * Actualiza los datos de una clase registrada
+     * @param id      -> identificador de la clase a modificar
+     * @param request -> datos opcionales 
+     * @return        -> devuelve una clase nueva y actualizada.
+    */
+    @PutMapping("/{id}")
+    public ResponseEntity<ClaseResponseDTO> update(@PathVariable Long id, @Valid @RequestBody ClaseRequestDTO request) {
+        return ResponseEntity.ok(claseMapper.toResponse(claseService.update(id, request)));
     }
 
-    @GetMapping("/grupo/{grupoId}/fecha")
-    public ResponseEntity<List<Clase>> getByGrupoAndFecha(
-            @PathVariable Long grupoId,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha) {
-        return ResponseEntity.ok(claseService.findByGrupoAndFecha(grupoId, fecha));
+    /**
+     * Actualiza el estado del curso { "estado": "en_curso" }  (iniciar / completar / cancelar)
+     * @param id      -> id de la clase
+     * @param request -> dato a cambiar 
+     * @return        -> devuelve el estado de la clase
+    */
+    @PatchMapping("/{id}")
+    public ResponseEntity<ClaseResponseDTO> patch(@PathVariable Long id, @Valid @RequestBody ClasePatchDTO request) {
+        return ResponseEntity.ok(claseMapper.toResponse(
+                claseService.cambiarEstado(id, request.estado())));
     }
 
-    @GetMapping("/grupo/{grupoId}/fechas")
-    public ResponseEntity<List<Clase>> getByGrupoAndFechas(
-            @PathVariable Long grupoId,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fin) {
-        return ResponseEntity.ok(claseService.findByGrupoAndFechasBetween(grupoId, inicio, fin));
-    }
+    /**
+     * ==============================================================
+     * Método DELETE
+     * ==============================================================
+    */
 
-    @GetMapping("/fecha")
-    public ResponseEntity<List<Clase>> getByFecha(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha) {
-        return ResponseEntity.ok(claseService.findByFechaWithGrupo(fecha));
-    }
-
-    @GetMapping("/fechas")
-    public ResponseEntity<List<Clase>> getByFechas(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fin) {
-        return ResponseEntity.ok(claseService.findByFechasBetween(inicio, fin));
-    }
-
-    @GetMapping("/categoria/{categoriaId}")
-    public ResponseEntity<List<Clase>> getByCategoria(@PathVariable Long categoriaId) {
-        return ResponseEntity.ok(claseService.findActivasByCategoria(categoriaId));
-    }
-
-    @GetMapping("/sucursal/{sucursalId}")
-    public ResponseEntity<List<Clase>> getBySucursal(@PathVariable Long sucursalId) {
-        return ResponseEntity.ok(claseService.findActivasBySucursal(sucursalId));
-    }
-
-    @GetMapping("/club/{clubId}")
-    public ResponseEntity<List<Clase>> getByClub(@PathVariable Long clubId) {
-        return ResponseEntity.ok(claseService.findActivasByClub(clubId));
-    }
-
-    // Metodo POST
-    @PostMapping("/create-clase")
-    public ResponseEntity<Clase> create(@RequestBody Clase clase) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(claseService.create(clase));
-    }
-
-    // Metodo PUT
-    @PutMapping("/update-clase/{id}")
-    public ResponseEntity<Clase> update(@PathVariable Long id, @RequestBody Clase clase) {
-        return ResponseEntity.ok(claseService.update(id, clase));
-    }
-
-    // Metodo PATCH
-    @PatchMapping("/{id}/estado")
-    public ResponseEntity<Clase> cambiarEstado(@PathVariable Long id,@RequestParam String estado) {
-        return ResponseEntity.ok(claseService.cambiarEstado(id, estado));
-    }
-
-    @PatchMapping("/{id}/iniciar")
-    public ResponseEntity<Clase> iniciar(@PathVariable Long id) {
-        return ResponseEntity.ok(claseService.iniciar(id));
-    }
-
-    @PatchMapping("/{id}/completar")
-    public ResponseEntity<Clase> completar(@PathVariable Long id) {
-        return ResponseEntity.ok(claseService.completar(id));
-    }
-
-    @PatchMapping("/{id}/cancelar")
-    public ResponseEntity<Clase> cancelar(@PathVariable Long id) {
-        return ResponseEntity.ok(claseService.cancelar(id));
-    }
-
-    // Metodo DELETE
-    @DeleteMapping("/delete-clase/{id}")
+    /**
+     * Eliminamos un registro de clase
+     * @param id -> id de la clase a borrar
+     * @return   -> devuelve un objeto json
+    */
+    @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         claseService.deleteLogical(id);
         return ResponseEntity.noContent().build();
     }
 
-    // Validaciones
-    @GetMapping("/validar/{id}/activa")
-    public ResponseEntity<Boolean> isActiva(@PathVariable Long id) {
-        return ResponseEntity.ok(claseService.isActiva(id));
-    }
+    /**
+     * ==============================================================
+     * Método GET de estadistica
+     * ==============================================================
+    */
 
-    @GetMapping("/validar/existe/{id}")
-    public ResponseEntity<Boolean> existsById(@PathVariable Long id) {
-        return ResponseEntity.ok(claseService.existsById(id));
-    }
-
-    @GetMapping("/validar/horario")
-    public ResponseEntity<Boolean> existsClaseEnHorario(
-            @RequestParam Long grupoId,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime horaInicio,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime horaFin) {
-        return ResponseEntity.ok(claseService.existsClaseEnHorario(grupoId, fecha, horaInicio, horaFin));
-    }
-
-    // Estadisticas
+    /**
+     * genera una estadistica de repostes de clases 
+     * @return -> devuelve una lista de reportes de las clases
+    */
     @GetMapping("/estadisticas")
     public ResponseEntity<EstadisticasClaseDTO> getEstadisticas() {
         return ResponseEntity.ok(claseService.getEstadisticas());
     }
+
 }

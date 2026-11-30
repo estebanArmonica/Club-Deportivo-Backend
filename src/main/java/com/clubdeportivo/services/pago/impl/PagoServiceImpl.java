@@ -1,305 +1,269 @@
 package com.clubdeportivo.services.pago.impl;
 
-import com.clubdeportivo.dtos.pago.EstadisticasPagoDTO;
-import com.clubdeportivo.models.Pago;
-import com.clubdeportivo.repositories.IPagoRepository;
-import com.clubdeportivo.services.pago.IPagoService;
-import lombok.*;
-import lombok.extern.slf4j.Slf4j;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
-import java.util.List;
+import com.clubdeportivo.dtos.common.ConteoDTO;
+import com.clubdeportivo.dtos.common.ConteoMesDTO;
+import com.clubdeportivo.dtos.pago.EstadisticasPagoDTO;
+import com.clubdeportivo.dtos.pago.PagoCreateDTO;
+import com.clubdeportivo.dtos.pago.PagoFiltro;
+import com.clubdeportivo.dtos.pago.PagoUpdateDTO;
+import com.clubdeportivo.dtos.pago.ResumenDiarioDTO;
+import com.clubdeportivo.dtos.pago.TotalPagosDTO;
+import com.clubdeportivo.errors.BusinessRuleException;
+import com.clubdeportivo.errors.ConflictException;
+import com.clubdeportivo.errors.ResourceNotFoundException;
+import com.clubdeportivo.models.Inscripcion;
+import com.clubdeportivo.models.Pago;
+import com.clubdeportivo.repositories.IAsistenciaRepository;
+import com.clubdeportivo.repositories.IInscripcionRepository;
+import com.clubdeportivo.repositories.IPagoRepository;
+import com.clubdeportivo.services.pago.IPagoService;
 
-@Slf4j
-@Service
-@Transactional
-@RequiredArgsConstructor
+import jakarta.persistence.criteria.Predicate;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j 
+@Service 
+@Transactional 
+@RequiredArgsConstructor 
 public class PagoServiceImpl implements IPagoService {
+    private static final ZoneId ZONA = ZoneId.of("America/Santiago");
+
+    private static final String PENDIENTE   = "pendiente";
+    private static final String PAGADO      = "pagado";
+    private static final String CANCELADO   = "cancelado";
+    private static final String REEMBOLSADO = "reembolsado";
+
+    /** Transiciones permitidas. cancelado y reembolsado son estados finales. */
+    private static final Map<String, Set<String>> TRANSICIONES = Map.of(
+        PENDIENTE,   Set.of(PAGADO, CANCELADO),
+        PAGADO,      Set.of(REEMBOLSADO),
+        CANCELADO,   Set.of(),
+        REEMBOLSADO, Set.of()
+    );
 
     private final IPagoRepository pagoRepository;
+    private final IInscripcionRepository inscripcionRepository;
+    private final IAsistenciaRepository asistenciaRepository;
 
-    // validaciones privadas
-    private void validarEstado(String estado) {
-        if (estado == null || estado.trim().isEmpty()) {
-            throw new RuntimeException("El estado es obligatorio");
+    // ---------------- Helpers privados ----------------
+    private String normalizarEstado(String estado) {
+        String e = estado.trim().toLowerCase();
+        if (!TRANSICIONES.containsKey(e)) {
+            throw new BusinessRuleException(
+                    "Estado no válido. Debe ser: pendiente, pagado, cancelado o reembolsado");
         }
-
-        String estadoLower = estado.toLowerCase();
-        if (!estadoLower.equals("pendiente") &&
-                !estadoLower.equals("pagado") &&
-                !estadoLower.equals("cancelado") &&
-                !estadoLower.equals("reembolsado")) {
-            throw new RuntimeException("Estado no válido. Debe ser: pendiente, pagado, cancelado o reembolsado");
-        }
+        return e;
     }
 
-    private void validarMetodoPago(String metodoPago) {
-        if (metodoPago == null || metodoPago.trim().isEmpty()) {
-            throw new RuntimeException("El método de pago es obligatorio");
+    private void validarRango(LocalDate desde, LocalDate hasta) {
+        if (desde.isAfter(hasta)) {
+            throw new BusinessRuleException("'desde' no puede ser posterior a 'hasta'");
         }
     }
-
-    private void validarMonto(int monto) {
-        if (monto <= 0) {
-            throw new RuntimeException("El monto debe ser mayor a 0");
-        }
-    }
-
-    // crud
+    
+    // ---------------- CRUD ----------------
     @Override
-    public Pago create(Pago pago) {
-        // Validar monto
-        validarMonto(pago.getMonto());
+    public Pago create(PagoCreateDTO req) {
+        Inscripcion inscripcion = inscripcionRepository.findById(req.inscripcionId())
+        .orElseThrow(() -> new ResourceNotFoundException("Inscripción no encontrada con ID: " + req.inscripcionId()));
 
-        // Validar método de pago
-        validarMetodoPago(pago.getMetodoPago());
+        String estado = req.estado() != null ? normalizarEstado(req.estado()) : PENDIENTE;
+        LocalDate fecha = req.fechPago() != null ? req.fechPago() : LocalDate.now(ZONA);
 
-        // Validar estado
-        validarEstado(pago.getEstado());
-
-        // Si no se especifica fecha de pago, usar la actual
-        if (pago.getFechPago() == null) {
-            pago.setFechPago(LocalDate.now());
-        }
-
-        // Validar observaciones (si es null, asignar vacío)
-        if (pago.getObservaciones() == null) {
-            pago.setObservaciones("");
-        }
+        Pago pago = Pago.builder()
+            .inscripcion(inscripcion)
+            .monto(req.monto())
+            .fechPago(fecha)
+            .metodoPago(req.metodoPago().trim())
+            .estado(estado)
+            .observaciones(req.observaciones() != null ? req.observaciones() : "")
+        .build();
 
         return pagoRepository.save(pago);
     }
 
     @Override
-    public Pago update(Long id, Pago pagoActualizado) {
-        Pago pagoExistente = pagoRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Pago no encontrado con ID: " + id));
+    public Pago update(Long id, PagoUpdateDTO req) {
+        Pago existente = findById(id);
 
-        // Validar monto
-        validarMonto(pagoActualizado.getMonto());
-
-        // Validar método de pago
-        validarMetodoPago(pagoActualizado.getMetodoPago());
-
-        // Validar estado
-        validarEstado(pagoActualizado.getEstado());
-
-        // Si el pago ya está pagado, no se puede modificar (solo observaciones)
-        if (pagoExistente.getEstado().equalsIgnoreCase("pagado") &&
-                !pagoActualizado.getEstado().equalsIgnoreCase("pagado")) {
-            throw new RuntimeException("No se puede modificar un pago ya pagado");
+        // Un pago que ya no está pendiente solo admite cambiar observaciones
+        if (!PENDIENTE.equals(existente.getEstado())) {
+            boolean cambiaDatos = existente.getMonto() != req.monto()
+                || !existente.getFechPago().equals(req.fechPago())
+                || !existente.getMetodoPago().equalsIgnoreCase(req.metodoPago().trim());
+            if (cambiaDatos) {
+                throw new ConflictException("Un pago " + existente.getEstado()
+                + " solo permite modificar las observaciones");
+            }
+        } else {
+            existente.setMonto(req.monto());
+            existente.setFechPago(req.fechPago());
+            existente.setMetodoPago(req.metodoPago().trim());
         }
 
-        pagoExistente.setMonto(pagoActualizado.getMonto());
-        pagoExistente.setFechPago(pagoActualizado.getFechPago());
-        pagoExistente.setMetodoPago(pagoActualizado.getMetodoPago());
-        pagoExistente.setEstado(pagoActualizado.getEstado());
-        pagoExistente.setObservaciones(pagoActualizado.getObservaciones());
-
-        return pagoRepository.save(pagoExistente);
+        existente.setObservaciones(req.observaciones() != null ? req.observaciones() : "");
+        return pagoRepository.save(existente);
     }
 
     @Override
     public Pago cambiarEstado(Long id, String nuevoEstado) {
-        Pago pago = pagoRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Pago no encontrado con ID: " + id));
+        Pago pago = findById(id);
+        String destino = normalizarEstado(nuevoEstado);
+        String actual = pago.getEstado().toLowerCase();
 
-        validarEstado(nuevoEstado);
-
-        String nuevoEstadoLower = nuevoEstado.toLowerCase();
-
-        // Si el pago ya está pagado, no se puede cambiar a otro estado que no sea reembolsado
-        if (pago.getEstado().equalsIgnoreCase("pagado") &&
-                !nuevoEstadoLower.equals("reembolsado")) {
-            throw new RuntimeException("Un pago pagado solo puede cambiarse a reembolsado");
+        if (!TRANSICIONES.getOrDefault(actual, Set.of()).contains(destino)) {
+            throw new ConflictException("No se puede pasar de '" + actual + "' a '" + destino + "'");
         }
 
-        pago.setEstado(nuevoEstadoLower);
+        if (PAGADO.equals(destino)) {
+            pago.setFechPago(LocalDate.now(ZONA));   // la fecha de pago es cuando se cobra
+        }
+
+        pago.setEstado(destino);
         return pagoRepository.save(pago);
     }
 
     @Override
-    public Pago marcarComoPagado(Long id) {
-        return cambiarEstado(id, "pagado");
-    }
-
-    @Override
-    public Pago marcarComoCancelado(Long id) {
-        return cambiarEstado(id, "cancelado");
-    }
-
-    @Override
-    public Pago marcarComoReembolsado(Long id) {
-        return cambiarEstado(id, "reembolsado");
-    }
-
-    @Override
     public void delete(Long id) {
-        if (!pagoRepository.existsById(id)) {
-            throw new RuntimeException("Pago no encontrado con ID: " + id);
+        Pago pago = findById(id);
+
+        // Los pagos cobrados o reembolsados son registros contables: no se borran
+        if (PAGADO.equals(pago.getEstado()) || REEMBOLSADO.equals(pago.getEstado())) {
+            throw new ConflictException("No se puede eliminar un pago " + pago.getEstado()
+            + "; use el estado 'reembolsado' en su lugar");
         }
-        pagoRepository.deleteById(id);
+        if (Boolean.TRUE.equals(asistenciaRepository.hasAsistenciasByPagoId(id))) {
+            throw new ConflictException("No se puede eliminar el pago porque tiene asistencias asociadas");
+        }
+        pagoRepository.delete(pago);
     }
 
-    // busquedas
+    // ---------------- Búsquedas ----------------
 
     @Override
+    @Transactional(readOnly = true)
     public Pago findById(Long id) {
-        return pagoRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Pago no encontrado con ID: " + id));
+        return pagoRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Pago no encontrado con ID: " + id));
     }
 
     @Override
-    public List<Pago> findAll() {
-        return pagoRepository.findAllByOrderByFechPagoDesc();
+    @Transactional(readOnly = true)
+    public List<Pago> search(PagoFiltro f) {
+        return pagoRepository.findAll(buildSpec(f), Sort.by("fechPago").descending());
     }
 
     @Override
-    public List<Pago> findByEstado(String estado) {
-        return pagoRepository.findByEstadoOrderByFechPagoDesc(estado);
+    @Transactional(readOnly = true)
+    public Page<Pago> search(PagoFiltro f, Pageable pageable) {
+        return pagoRepository.findAll(buildSpec(f), pageable);
     }
 
-    @Override
-    public List<Pago> findByMetodoPago(String metodoPago) {
-        return pagoRepository.findByMetodoPagoOrderByFechPagoDesc(metodoPago);
-    }
-
-    @Override
-    public List<Pago> findByFecha(LocalDate fecha) {
-        if (fecha == null) {
-            throw new RuntimeException("La fecha es obligatoria");
+    private Specification<Pago> buildSpec(PagoFiltro f) {
+        if ((f.desde() == null) != (f.hasta() == null)) {
+            throw new BusinessRuleException("Debe indicar desde y hasta juntos");
         }
-        return pagoRepository.findByFechPago(fecha);
-    }
-
-    @Override
-    public List<Pago> findByFechasBetween(LocalDate fechaInicio, LocalDate fechaFin) {
-        if (fechaInicio == null || fechaFin == null) {
-            throw new RuntimeException("La fecha de inicio y fin son obligatorias");
+        if (f.desde() != null) validarRango(f.desde(), f.hasta());
+        if (f.fecha() != null && f.desde() != null) {
+            throw new BusinessRuleException("Use 'fecha' o 'desde+hasta', no ambos");
+        }
+        if (f.montoMin() != null && f.montoMax() != null && f.montoMin() > f.montoMax()) {
+            throw new BusinessRuleException("El monto mínimo no puede ser mayor al máximo");
         }
 
-        if (fechaInicio.isAfter(fechaFin)) {
-            throw new RuntimeException("La fecha de inicio no puede ser después de la fecha de fin");
-        }
-
-        return pagoRepository.findByFechPagoBetweenOrderByFechPagoDesc(fechaInicio, fechaFin);
+        return (root, query, cb) -> {
+            List<Predicate> p = new ArrayList<>();
+            if (f.inscripcionId() != null) {
+                p.add(cb.equal(root.get("inscripcion").get("id"), f.inscripcionId()));
+            }
+            if (f.alumnoId() != null) {
+                p.add(cb.equal(root.get("inscripcion").get("alumno").get("id"), f.alumnoId()));
+            }
+            if (f.estado() != null && !f.estado().isBlank()) {
+                p.add(cb.equal(root.get("estado"), f.estado().trim().toLowerCase()));
+            }
+            if (f.metodoPago() != null && !f.metodoPago().isBlank()) {
+                p.add(cb.equal(cb.lower(root.get("metodoPago")), f.metodoPago().trim().toLowerCase()));
+            }
+            if (f.fecha() != null) {
+                p.add(cb.equal(root.get("fechPago"), f.fecha()));
+            }
+            if (f.desde() != null) {
+                p.add(cb.between(root.<LocalDate>get("fechPago"), f.desde(), f.hasta()));
+            }
+            if (f.montoMin() != null) {
+                p.add(cb.greaterThanOrEqualTo(root.<Integer>get("monto"), f.montoMin()));
+            }
+            if (f.montoMax() != null) {
+                p.add(cb.lessThanOrEqualTo(root.<Integer>get("monto"), f.montoMax()));
+            }
+            return cb.and(p.toArray(new Predicate[0]));
+        };
     }
 
-    @Override
-    public List<Pago> findByMontoBetween(int montoMin, int montoMax) {
-        if (montoMin > montoMax) {
-            throw new RuntimeException("El monto mínimo no puede ser mayor al monto máximo");
-        }
-        return pagoRepository.findByMontoBetween(montoMin, montoMax);
-    }
+    // ---------------- Reportes ----------------
 
     @Override
-    public List<Pago> findByEstadoAndMetodoPago(String estado, String metodoPago) {
-        return pagoRepository.findByEstadoAndMetodoPago(estado, metodoPago);
-    }
-
-    @Override
-    public List<Pago> findPagosDelDia() {
-        return pagoRepository.findPagosDelDia();
-    }
-
-    @Override
-    public List<Pago> findPagosDeLaSemana() {
-        return pagoRepository.findPagosDeLaSemana();
-    }
-
-    @Override
-    public List<Pago> findPagosDelMes() {
-        return pagoRepository.findPagosDelMes();
-    }
-
-    // Reportes
-
-    @Override
+    @Transactional(readOnly = true)
     public EstadisticasPagoDTO getEstadisticas() {
-        return EstadisticasPagoDTO.builder()
-                .total(pagoRepository.count())
-                .pendientes(pagoRepository.countPagosPendientes())
-                .pagados(pagoRepository.countPagosPagados())
-                .cancelados(pagoRepository.countPagosCancelados())
-                .reembolsados(pagoRepository.countPagosReembolsados())
-                .pagosPorEstado(pagoRepository.countPagosByEstado())
-                .pagosPorMetodoPago(pagoRepository.countPagosByMetodoPago())
-                .pagosPorMes(pagoRepository.countPagosByMes())
-                .sumPagosPorEstado(pagoRepository.sumPagosByEstado())
-                .sumPagosPorMetodoPago(pagoRepository.sumPagosByMetodoPago())
-                .montoMaximo(pagoRepository.findMaxMonto())
-                .montoMinimo(pagoRepository.findMinMonto())
-                .build();
+        return new EstadisticasPagoDTO(
+                pagoRepository.count(),
+                pagoRepository.countByEstado(PENDIENTE),
+                pagoRepository.countByEstado(PAGADO),
+                pagoRepository.countByEstado(CANCELADO),
+                pagoRepository.countByEstado(REEMBOLSADO),
+                toConteos(pagoRepository.countPagosByEstado()),
+                toConteos(pagoRepository.countPagosByMetodoPago()),
+                pagoRepository.countPagosByMes().stream()
+                        .map(r -> new ConteoMesDTO(((Number) r[0]).intValue(),
+                                                   ((Number) r[1]).intValue(),
+                                                   ((Number) r[2]).longValue()))
+                        .toList(),
+                toConteos(pagoRepository.sumPagosByEstado()),
+                toConteos(pagoRepository.sumPagosByMetodoPago()),
+                pagoRepository.findMaxMonto(),
+                pagoRepository.findMinMonto()
+        );
     }
 
     @Override
-    public List<Object[]> getResumenDiario(LocalDate fechaInicio, LocalDate fechaFin) {
-        if (fechaInicio == null || fechaFin == null) {
-            throw new RuntimeException("La fecha de inicio y fin son obligatorias");
-        }
-
-        if (fechaInicio.isAfter(fechaFin)) {
-            throw new RuntimeException("La fecha de inicio no puede ser después de la fecha de fin");
-        }
-
-        return pagoRepository.getResumenDiario(fechaInicio, fechaFin);
+    @Transactional(readOnly = true)
+    public List<ResumenDiarioDTO> getResumenDiario(LocalDate desde, LocalDate hasta) {
+        validarRango(desde, hasta);
+        return pagoRepository.getResumenDiario(desde, hasta).stream()
+            .map(r -> new ResumenDiarioDTO(
+                (LocalDate) r[0],
+                ((Number) r[1]).longValue(),
+                ((Number) r[2]).longValue())
+            )
+        .toList();
     }
 
     @Override
-    public Long getTotalPagosByFechas(LocalDate fechaInicio, LocalDate fechaFin) {
-        if (fechaInicio == null || fechaFin == null) {
-            throw new RuntimeException("La fecha de inicio y fin son obligatorias");
-        }
-
-        if (fechaInicio.isAfter(fechaFin)) {
-            throw new RuntimeException("La fecha de inicio no puede ser después de la fecha de fin");
-        }
-
-        return pagoRepository.sumPagosByFechasBetween(fechaInicio, fechaFin);
+    @Transactional(readOnly = true)
+    public TotalPagosDTO getTotal(String estado, LocalDate desde, LocalDate hasta) {
+        validarRango(desde, hasta);
+        return new TotalPagosDTO(pagoRepository.sumMontoByEstadoAndFechasBetween(
+                normalizarEstado(estado), desde, hasta));
     }
 
-    @Override
-    public Long getTotalPagosByEstadoAndFechas(String estado, LocalDate fechaInicio, LocalDate fechaFin) {
-        if (estado == null || estado.trim().isEmpty()) {
-            throw new RuntimeException("El estado es obligatorio");
-        }
-
-        if (fechaInicio == null || fechaFin == null) {
-            throw new RuntimeException("La fecha de inicio y fin son obligatorias");
-        }
-
-        if (fechaInicio.isAfter(fechaFin)) {
-            throw new RuntimeException("La fecha de inicio no puede ser después de la fecha de fin");
-        }
-
-        return pagoRepository.sumPagosByEstadoAndFechasBetween(estado, fechaInicio, fechaFin);
-    }
-
-    // Validaciones
-
-    @Override
-    public boolean existsById(Long id) {
-        return pagoRepository.existsById(id);
-    }
-
-    @Override
-    public boolean isPagado(Long id) {
-        Boolean pagado = pagoRepository.isPagoPagado(id);
-        if (pagado == null) {
-            throw new RuntimeException("Pago no encontrado con ID: " + id);
-        }
-        return pagado;
-    }
-
-    @Override
-    public boolean isPendiente(Long id) {
-        Boolean pendiente = pagoRepository.isPagoPendiente(id);
-        if (pendiente == null) {
-            throw new RuntimeException("Pago no encontrado con ID: " + id);
-        }
-        return pendiente;
+    private List<ConteoDTO> toConteos(List<Object[]> filas) {
+        return filas.stream()
+                .map(r -> new ConteoDTO(String.valueOf(r[0]), ((Number) r[1]).longValue()))
+                .toList();
     }
 }

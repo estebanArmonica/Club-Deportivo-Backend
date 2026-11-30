@@ -1,179 +1,188 @@
 package com.clubdeportivo.controllers;
 
-import com.clubdeportivo.dtos.pago.EstadisticasPagoDTO;
-import com.clubdeportivo.models.Pago;
-import com.clubdeportivo.services.pago.IPagoService;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-
+import java.net.URI;
 import java.time.LocalDate;
 import java.util.List;
 
-@Slf4j
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+
+import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import com.clubdeportivo.dtos.pago.EstadisticasPagoDTO;
+import com.clubdeportivo.dtos.pago.PagoCreateDTO;
+import com.clubdeportivo.dtos.pago.PagoFiltro;
+import com.clubdeportivo.dtos.pago.PagoPatchDTO;
+import com.clubdeportivo.dtos.pago.PagoResponseDTO;
+import com.clubdeportivo.dtos.pago.PagoUpdateDTO;
+import com.clubdeportivo.dtos.pago.ResumenDiarioDTO;
+import com.clubdeportivo.dtos.pago.TotalPagosDTO;
+import com.clubdeportivo.mappers.pagos.PagoMapper;
+import com.clubdeportivo.models.Pago;
+import com.clubdeportivo.services.pago.IPagoService;
+
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j 
 @RestController
 @RequestMapping("api/v1/pagos")
-@RequiredArgsConstructor
+@RequiredArgsConstructor 
 @Tag(name = "Pagos", description = "Endpoints for Pagos")
 public class PagoController {
     private final IPagoService pagoService;
+    private final PagoMapper pagoMapper;
+    
+    /**
+     * ================================================================
+     * Métodos GET
+     * ================================================================ 
+    */
 
-    // ============================================================
-    // CRUD
-    // ============================================================
-
-    @GetMapping("/list-all")
-    public ResponseEntity<List<Pago>> getAll() {
-        return ResponseEntity.ok(pagoService.findAll());
+    /**
+     * Realiza una busqueda completa de los pagos y agrega filtros opcionales combinados
+     * @param filtro -> filtros opcionales
+     * @return       -> devuelve un objeto json
+    */
+    @GetMapping
+    public ResponseEntity<List<PagoResponseDTO>> getAll(PagoFiltro filtro) {
+        return ResponseEntity.ok(pagoMapper.toResponseList(pagoService.search(filtro)));
     }
 
-    @GetMapping("/list-pago/{id}")
-    public ResponseEntity<Pago> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(pagoService.findById(id));
+    /**
+     * Realiza un listado completo con filtros opcionales pero paginados
+     * @param filtro   -> filtros opcionales
+     * @param pageable -> paginacion 
+     * @return         -> devuelve un objeto json
+    */
+    @GetMapping(params = "page")
+    public ResponseEntity<Page<PagoResponseDTO>> getPage(PagoFiltro filtro, @PageableDefault(size = 20, sort = "fechPago", direction = Sort.Direction.DESC) Pageable pageable) {
+        return ResponseEntity.ok(pagoService.search(filtro, pageable).map(pagoMapper::toResponse));
     }
 
-    @GetMapping("/estado/{estado}")
-    public ResponseEntity<List<Pago>> getByEstado(@PathVariable String estado) {
-        return ResponseEntity.ok(pagoService.findByEstado(estado));
+    /**
+     * Realiza una busqueda de un pago a traves de su id
+     * @param id -> identificador del pago a buscar
+     * @return   -> devuelve un objeto json
+    */
+    @GetMapping("/{id}")
+    public ResponseEntity<PagoResponseDTO> getById(@PathVariable Long id) {
+        return ResponseEntity.ok(pagoMapper.toResponse(pagoService.findById(id)));
     }
 
-    @GetMapping("/metodo-pago/{metodoPago}")
-    public ResponseEntity<List<Pago>> getByMetodoPago(@PathVariable String metodoPago) {
-        return ResponseEntity.ok(pagoService.findByMetodoPago(metodoPago));
+    /**
+     * ================================================================
+     * Método POST
+     * ================================================================ 
+    */
+
+    /**
+     * creamos un nuevo pago correspondiente para un alumno y apoderado
+     * @param request -> datos necesario para crear el nuevo pago de matricula
+     * @return        -> devuelve un objeto json
+    */
+    @PostMapping
+    public ResponseEntity<PagoResponseDTO> create(@Valid @RequestBody PagoCreateDTO request) {
+        Pago created = pagoService.create(request);
+
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+            .path("/{id}")
+            .buildAndExpand(created.getId())
+        .toUri();
+
+        return ResponseEntity.created(location).body(pagoMapper.toResponse(created));
     }
 
-    @GetMapping("/fecha")
-    public ResponseEntity<List<Pago>> getByFecha(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha) {
-        return ResponseEntity.ok(pagoService.findByFecha(fecha));
+    /**
+     * ================================================================
+     * Método PUT/PATCH
+     * ================================================================ 
+    */
+
+    /**
+     * Actualizamos un pago correspondiente 
+     * @param id      -> identificador del pago a modificar
+     * @param request -> datos opcionales a modificar
+     * @return        -> devuelve un objeto json
+    */
+    @PutMapping("/{id}")
+    public ResponseEntity<PagoResponseDTO> update(@PathVariable Long id, @Valid @RequestBody PagoUpdateDTO request) {
+        return ResponseEntity.ok(pagoMapper.toResponse(pagoService.update(id, request)));
     }
 
-    @GetMapping("/fechas")
-    public ResponseEntity<List<Pago>> getByFechas(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fin) {
-        return ResponseEntity.ok(pagoService.findByFechasBetween(inicio, fin));
+    /**
+     * Cambia el estado de un pago a "pendiente", "pagado"
+     * @param id      -> identificador del pago a cambiar
+     * @param request -> datos: {"estado": "cambio_estado"}
+     * @return        -> devuelve el cambio del estado
+    */
+    @PatchMapping("/{id}")
+    public ResponseEntity<PagoResponseDTO> patch(@PathVariable Long id, @Valid @RequestBody PagoPatchDTO request) {
+        return ResponseEntity.ok(pagoMapper.toResponse(pagoService.cambiarEstado(id, request.estado())));
     }
 
-    @GetMapping("/monto")
-    public ResponseEntity<List<Pago>> getByMonto(
-            @RequestParam int min,
-            @RequestParam int max) {
-        return ResponseEntity.ok(pagoService.findByMontoBetween(min, max));
-    }
+    /**
+     * ================================================================
+     * Método DELETE
+     * ================================================================ 
+    */
 
-    @GetMapping("/estado/{estado}/metodo-pago/{metodoPago}")
-    public ResponseEntity<List<Pago>> getByEstadoAndMetodoPago(
-            @PathVariable String estado,
-            @PathVariable String metodoPago) {
-        return ResponseEntity.ok(pagoService.findByEstadoAndMetodoPago(estado, metodoPago));
-    }
-
-    @GetMapping("/del-dia")
-    public ResponseEntity<List<Pago>> getPagosDelDia() {
-        return ResponseEntity.ok(pagoService.findPagosDelDia());
-    }
-
-    @GetMapping("/de-la-semana")
-    public ResponseEntity<List<Pago>> getPagosDeLaSemana() {
-        return ResponseEntity.ok(pagoService.findPagosDeLaSemana());
-    }
-
-    @GetMapping("/del-mes")
-    public ResponseEntity<List<Pago>> getPagosDelMes() {
-        return ResponseEntity.ok(pagoService.findPagosDelMes());
-    }
-
-    @PostMapping("/create-pago")
-    public ResponseEntity<Pago> create(@RequestBody Pago pago) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(pagoService.create(pago));
-    }
-
-    @PutMapping("/update-pago/{id}")
-    public ResponseEntity<Pago> update(@PathVariable Long id, @RequestBody Pago pago) {
-        return ResponseEntity.ok(pagoService.update(id, pago));
-    }
-
-    @PatchMapping("/cambiar/{id}/estado")
-    public ResponseEntity<Pago> cambiarEstado(
-            @PathVariable Long id,
-            @RequestParam String estado) {
-        return ResponseEntity.ok(pagoService.cambiarEstado(id, estado));
-    }
-
-    @PatchMapping("/pagado/{id}")
-    public ResponseEntity<Pago> marcarComoPagado(@PathVariable Long id) {
-        return ResponseEntity.ok(pagoService.marcarComoPagado(id));
-    }
-
-    @PatchMapping("/cancelado/{id}")
-    public ResponseEntity<Pago> marcarComoCancelado(@PathVariable Long id) {
-        return ResponseEntity.ok(pagoService.marcarComoCancelado(id));
-    }
-
-    @PatchMapping("/reembolsado/{id}")
-    public ResponseEntity<Pago> marcarComoReembolsado(@PathVariable Long id) {
-        return ResponseEntity.ok(pagoService.marcarComoReembolsado(id));
-    }
-
-    @DeleteMapping("/delete-pago/{id}")
+    /**
+     * Eliminamos un pago correspondiente en caso de error 
+     * @param id -> identificador del pago a borrar
+     * @return   -> devuelve un objeto json
+    */
+    @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         pagoService.delete(id);
         return ResponseEntity.noContent().build();
     }
 
-    // ============================================================
-    // ESTADÍSTICAS Y REPORTES
-    // ============================================================
+    /**
+     * ================================================================
+     * Método GET de estadistica
+     * ================================================================ 
+    */
 
+    /**
+     * Genera un reporte de estadistica de pagos pagados o pendientes
+     * @return -> devuelve un objeto json
+    */
     @GetMapping("/estadisticas")
     public ResponseEntity<EstadisticasPagoDTO> getEstadisticas() {
         return ResponseEntity.ok(pagoService.getEstadisticas());
     }
 
+    /** Recaudación (pagos en estado pagado) agrupada por día. */
     @GetMapping("/resumen-diario")
-    public ResponseEntity<List<Object[]>> getResumenDiario(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fin) {
-        return ResponseEntity.ok(pagoService.getResumenDiario(inicio, fin));
+    public ResponseEntity<List<ResumenDiarioDTO>> getResumenDiario(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta) {
+        return ResponseEntity.ok(pagoService.getResumenDiario(desde, hasta));
     }
 
-    @GetMapping("/total-fechas")
-    public ResponseEntity<Long> getTotalByFechas(
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fin) {
-        return ResponseEntity.ok(pagoService.getTotalPagosByFechas(inicio, fin));
-    }
-
-    @GetMapping("/total-estado-fechas")
-    public ResponseEntity<Long> getTotalByEstadoAndFechas(
-            @RequestParam String estado,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fin) {
-        return ResponseEntity.ok(pagoService.getTotalPagosByEstadoAndFechas(estado, inicio, fin));
-    }
-
-    // ============================================================
-    // VALIDACIONES
-    // ============================================================
-
-    @GetMapping("/validar/pagado/{id}")
-    public ResponseEntity<Boolean> isPagado(@PathVariable Long id) {
-        return ResponseEntity.ok(pagoService.isPagado(id));
-    }
-
-    @GetMapping("/validar/pendiente/{id}")
-    public ResponseEntity<Boolean> isPendiente(@PathVariable Long id) {
-        return ResponseEntity.ok(pagoService.isPendiente(id));
-    }
-
-    @GetMapping("/validar/existe/{id}")
-    public ResponseEntity<Boolean> existsById(@PathVariable Long id) {
-        return ResponseEntity.ok(pagoService.existsById(id));
+    /** Suma de montos en un rango. Por defecto solo cuenta los pagados. */
+    @GetMapping("/total")
+    public ResponseEntity<TotalPagosDTO> getTotal(
+            @RequestParam(defaultValue = "pagado") String estado,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta) {
+        return ResponseEntity.ok(pagoService.getTotal(estado, desde, hasta));
     }
 }

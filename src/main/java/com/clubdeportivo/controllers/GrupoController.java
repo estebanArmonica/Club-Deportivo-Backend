@@ -1,149 +1,161 @@
 package com.clubdeportivo.controllers;
 
-import com.clubdeportivo.dtos.grupo.EstadisticasGrupoDTO;
-import com.clubdeportivo.models.Grupo;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-
-import com.clubdeportivo.services.grupo.IGrupoService;
-
-import java.math.BigDecimal;
-import java.time.LocalTime;
+import java.net.URI;
 import java.util.List;
 
-@Slf4j
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import com.clubdeportivo.dtos.grupo.CuposGrupoDTO;
+import com.clubdeportivo.dtos.grupo.EstadisticasGrupoDTO;
+import com.clubdeportivo.dtos.grupo.GrupoFiltro;
+import com.clubdeportivo.dtos.grupo.GrupoOpcionDTO;
+import com.clubdeportivo.dtos.grupo.GrupoRequestDTO;
+import com.clubdeportivo.dtos.grupo.GrupoResponseDTO;
+import com.clubdeportivo.mappers.grupo.GrupoMapper;
+import com.clubdeportivo.models.Grupo;
+import com.clubdeportivo.services.grupo.IGrupoService;
+
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j 
 @RestController
 @RequestMapping("api/v1/grupos")
-@RequiredArgsConstructor
+@RequiredArgsConstructor 
 @Tag(name = "Grupos", description = "Endpoints for grupo")
 public class GrupoController {
     private final IGrupoService grupoService;
+    private final GrupoMapper grupoMapper;
+   
+    /**
+     * ================================================================
+     * Métodos GET
+     * ================================================================
+    */
 
-    // crud de endpoints
-    @GetMapping("/list-all")
-    public ResponseEntity<List<Grupo>> getAll() {
-        log.info("Listamos todos los grupos disponibles");
-        return ResponseEntity.ok(grupoService.findAllWithCategoriaAndSucursal());
+    /**
+     * Realiza busquedas personalizadas con filtros combinados
+     * @param filtro -> filtros personalizados 
+     * @return       -> devuelve un objeto json
+    */
+    @GetMapping
+    public ResponseEntity<List<GrupoResponseDTO>> getAll(GrupoFiltro filtro) {
+        return ResponseEntity.ok(grupoMapper.toResponseList(grupoService.search(filtro)));
     }
 
-    @GetMapping("/activos")
-    public ResponseEntity<List<Grupo>> getActivos() {
-        log.info("Verificamos que grupos están activos para mostrar");
-        return ResponseEntity.ok(grupoService.findActivosWithCategoriaAndSucursal());
+    /**
+     * Buscamos un grupo por su identificador
+     * @param id -> identificador del grupo
+     * @return   -> devuelve un objeto json
+    */
+    @GetMapping("/{id}")
+    public ResponseEntity<GrupoResponseDTO> getById(@PathVariable Long id) {
+        return ResponseEntity.ok(grupoMapper.toResponse(grupoService.findById(id)));
     }
 
-    @GetMapping("/list/{id}")
-    public ResponseEntity<Grupo> getId(@PathVariable Long id) {
-        log.info("Buscando un grupo en especifico con el ID: ", id);
-        return ResponseEntity.ok(grupoService.findByIdWithCategoriaAndSucursal(id));
+    /**
+     * muestra los grupos que tienen cupos disponibles, inactivos o activos 
+     * @param id -> identificador del grupo
+     * @return   -> devuelve un objeto json
+    */
+    @GetMapping("/{id}/cupos")
+    public ResponseEntity<CuposGrupoDTO> getCupos(@PathVariable Long id) {
+        return ResponseEntity.ok(grupoService.getCupos(id));
     }
 
-    @GetMapping("/buscar")
-    public ResponseEntity<List<Grupo>> search(@RequestParam(required = false) String nombre) {
-        log.info("Buscando grupo con el nombre: ", nombre);
-        return ResponseEntity.ok(grupoService.searchByNombre(nombre));
+    /**
+     * Realiza busquesas con filtros de categorias y sucursales de grupos activos
+     * @param categoriaId -> categoria del grupo
+     * @param sucursalId  -> sucursal del grupo
+     * @return            -> devuelve un objeto json
+    */
+    @GetMapping("/opciones")
+    public ResponseEntity<List<GrupoOpcionDTO>> getOpciones(@RequestParam(required = false) Long categoriaId,@RequestParam(required = false) Long sucursalId) {
+        var filtro = new GrupoFiltro(sucursalId, categoriaId, true, null, null, null, null, null, null, null);
+        return ResponseEntity.ok(grupoMapper.toOpcionesList(grupoService.search(filtro)));
     }
 
-    @GetMapping("/nombre/{nombre}")
-    public ResponseEntity<Grupo> getByNombre(@PathVariable String nombre) {
-        log.info("Validando grupo con el nombre: ", nombre);
-        return ResponseEntity.ok(grupoService.findByNombre(nombre));
+    /**
+     * ================================================================
+     * Método POST
+     * ================================================================
+    */
+
+    /**
+     * Creamos un nuevo grupo 
+     * @param request -> datos necesarios para crear la nueva entidad
+     * @return        -> devuelve un objeto json nuevo del grupo
+    */
+    @PostMapping
+    public ResponseEntity<GrupoResponseDTO> create(@Valid @RequestBody GrupoRequestDTO request) {
+        Grupo created = grupoService.create(request);
+
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+            .path("/{id}")
+            .buildAndExpand(created.getId())
+        .toUri();
+
+        return ResponseEntity.created(location).body(grupoMapper.toResponse(created));
     }
 
-    @GetMapping("/categoria/{cateId}")
-    public ResponseEntity<List<Grupo>> getByCategoria(@PathVariable Long cateId) {
-        log.info("Buscando grupo con la categoria: ", cateId);
-        return ResponseEntity.ok(grupoService.findActivosByCategoria(cateId));
+    /**
+     * ================================================================
+     * Método PUT
+     * ================================================================
+    */
+
+    /**
+     * Actualizamos un grupo existente buscando por su identificador
+     * @param id      -> identificador único del grupo a buscar
+     * @param request -> datos opcionales a modificar dle grupo
+     * @return        -> devuelve un objeto json
+    */
+    @PutMapping("/{id}")
+    public ResponseEntity<GrupoResponseDTO> update(@PathVariable Long id, @Valid @RequestBody GrupoRequestDTO request) {
+        return ResponseEntity.ok(grupoMapper.toResponse(grupoService.update(id, request)));
     }
 
-    @GetMapping("/sucursal/{sucursalId}")
-    public ResponseEntity<List<Grupo>> getBySucursal(@PathVariable Long sucursalId) {
-        log.info("Buscando grupo con la sucursal: ", sucursalId);
-        return ResponseEntity.ok(grupoService.findActivosBySucursal(sucursalId));
-    }
+    /**
+     * ================================================================
+     * Método DELETE
+     * ================================================================
+    */
 
-    @GetMapping("/cate/{cateId}/sucursal/{sucursalId}")
-    public ResponseEntity<List<Grupo>> getByCAtegoriaAndSucursal(@PathVariable Long cateId, @PathVariable Long sucursalId) {
-        return ResponseEntity.ok(grupoService.findActivosByCategoriaAndSucursal(cateId, sucursalId));
-    }
-
-    @GetMapping("/precio")
-    public ResponseEntity<List<Grupo>> getByPrecio(@RequestParam BigDecimal min, @RequestParam BigDecimal max) {
-        return ResponseEntity.ok(grupoService.findByPrecioBetween(min, max));
-    }
-
-    @GetMapping("/cantidad")
-    public ResponseEntity<List<Grupo>> getByCapacidad(@RequestParam int min, @RequestParam int max) {
-        return ResponseEntity.ok(grupoService.findByCapacidadBetween(min, max));
-    }
-
-    @GetMapping("/horario")
-    public ResponseEntity<List<Grupo>> getByHorario(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME)LocalTime horaInicio, @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.TIME)LocalTime horaFin) {
-        return ResponseEntity.ok(grupoService.findByHorario(horaInicio, horaFin));
-    }
-
-    // POST
-    @PostMapping("/create-grupo")
-    public ResponseEntity<Grupo> create(@RequestBody Grupo grupo) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(grupoService.create(grupo));
-    }
-
-    @PutMapping("/update-grupo/{id}")
-    public ResponseEntity<Grupo> update(@PathVariable Long id, @RequestBody Grupo grupo) {
-        return ResponseEntity.ok(grupoService.update(id, grupo));
-    }
-
-    @DeleteMapping("/delete-grupo/{id}")
+    /**
+     * Eliminamos un objeto de grupo 
+     * @param id -> identificador del grupo a borrar 
+     * @return   -> devuelve un objeto json
+    */
+    @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         grupoService.delete(id);
         return ResponseEntity.noContent().build();
     }
 
-    // select y dropdown
-    @GetMapping("/select")
-    public ResponseEntity<List<Object[]>> getSelectOptions() {
-        return ResponseEntity.ok(grupoService.getGruposParaSelect());
-    }
+    /**
+     * ================================================================
+     * Métodos GET de estadistica
+     * ================================================================
+    */
 
-    @GetMapping("/select/categoria/{categoriaId}")
-    public ResponseEntity<List<Object[]>> getSelectOptionsByCategoria(@PathVariable Long categoriaId) {
-        return ResponseEntity.ok(grupoService.getGruposByCategoriaParaSelect(categoriaId));
-    }
-
-    @GetMapping("/select/sucursal/{sucursalId}")
-    public ResponseEntity<List<Object[]>> getSelectOptionsBySucursal(@PathVariable Long sucursalId) {
-        return ResponseEntity.ok(grupoService.getGruposBySucursalParaSelect(sucursalId));
-    }
-
+    /**
+     * genera un reporte de conteos de grupos activos
+     * @return -> devuelve un conteo de json de grupos activos
+    */
     @GetMapping("/estadisticas")
     public ResponseEntity<EstadisticasGrupoDTO> getEstadisticas() {
         return ResponseEntity.ok(grupoService.getEstadisticas());
-    }
-
-    // validaciones
-    @GetMapping("/validar/{id}/activo")
-    public ResponseEntity<Boolean> isActivo(@PathVariable Long id) {
-        return ResponseEntity.ok(grupoService.isActivo(id));
-    }
-
-    @GetMapping("/validar/existe/{id}")
-    public ResponseEntity<Boolean> existsById(@PathVariable Long id) {
-        return ResponseEntity.ok(grupoService.existsById(id));
-    }
-
-    @GetMapping("/{id}/cupos-disponibles")
-    public ResponseEntity<Integer> getCuposDisponibles(@PathVariable Long id) {
-        return ResponseEntity.ok(grupoService.getCuposDisponibles(id));
-    }
-
-    @GetMapping("/{id}/has-cupos")
-    public ResponseEntity<Boolean> hasCuposDisponibles(@PathVariable Long id) {
-        return ResponseEntity.ok(grupoService.hasCuposDisponibles(id));
     }
 }

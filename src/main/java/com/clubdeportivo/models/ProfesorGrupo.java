@@ -1,6 +1,5 @@
 package com.clubdeportivo.models;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -22,21 +21,21 @@ public class ProfesorGrupo {
     @EmbeddedId
     private ProfesorGrupoId id;
 
-    @Column(name = "fech_creacion", nullable = false)
+    @Column(name = "fech_creacion", nullable = false, updatable = false)
     private LocalDate fechCreacion;
 
     @Column(name = "activo", nullable = false)
     @Builder.Default
     private Boolean activo = true;
 
-    @ManyToOne(fetch = FetchType.LAZY, cascade = CascadeType.ALL)
-    @JsonProperty("id_profesor")
-    @JoinColumn(name = "id_profesor", insertable = false, updatable = false)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @MapsId("idProfesor")
+    @JoinColumn(name = "id_profesor")
     private Usuario user;
 
-    @ManyToOne(fetch = FetchType.LAZY, cascade = CascadeType.ALL)
-    @JsonProperty("id_grupo")
-    @JoinColumn(name = "id_grupo", insertable = false, updatable = false)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @MapsId("idGrupo")
+    @JoinColumn(name = "id_grupo")
     private Grupo grupo;
 
     @Data

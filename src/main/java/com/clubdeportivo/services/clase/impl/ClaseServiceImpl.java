@@ -1,386 +1,272 @@
 package com.clubdeportivo.services.clase.impl;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.clubdeportivo.dtos.clase.ClaseFiltro;
+import com.clubdeportivo.dtos.clase.ClaseRequestDTO;
 import com.clubdeportivo.dtos.clase.EstadisticasClaseDTO;
+import com.clubdeportivo.dtos.common.ConteoDTO;
+import com.clubdeportivo.dtos.common.ConteoMesDTO;
+import com.clubdeportivo.errors.BusinessRuleException;
+import com.clubdeportivo.errors.ConflictException;
+import com.clubdeportivo.errors.ResourceNotFoundException;
 import com.clubdeportivo.models.Clase;
 import com.clubdeportivo.models.Grupo;
 import com.clubdeportivo.repositories.IClaseRepository;
 import com.clubdeportivo.repositories.IGrupoRepository;
 import com.clubdeportivo.services.clase.IClaseService;
+
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
-import java.time.LocalTime;
-import java.util.List;
-
-@Slf4j
-@Service
-@Transactional
-@RequiredArgsConstructor
+@Slf4j 
+@Service 
+@Transactional 
+@RequiredArgsConstructor 
 public class ClaseServiceImpl implements IClaseService {
+
+    // constantes
+    private static final String PROGRAMADA = "programada";
+    private static final String EN_CURSO   = "en_curso";
+    private static final String COMPLETADA = "completada";
+    private static final String CANCELADA  = "cancelada";
+
+    // transiciones permitidas por las constantes
+    private static final Map<String, Set<String>> TRANSICIONES = Map.of(
+        PROGRAMADA, Set.of(EN_CURSO, CANCELADA),
+        EN_CURSO,   Set.of(COMPLETADA, CANCELADA),
+        COMPLETADA, Set.of(),
+        CANCELADA,  Set.of()
+    );
+
+    // repos
     private final IClaseRepository claseRepository;
     private final IGrupoRepository grupoRepository;
 
-    // Validaciones privadas
-    private void validarEstado(String estado) {
-        if (estado == null || estado.trim().isEmpty()) {
-            throw new RuntimeException("El estado es obligatorio");
-        }
-
-        String estadoLower = estado.toLowerCase();
-        if (!estadoLower.equals("programada") &&
-                !estadoLower.equals("en_curso") &&
-                !estadoLower.equals("completada") &&
-                !estadoLower.equals("cancelada")) {
-            throw new RuntimeException("Estado no válido. Debe ser: programada, en_curso, completada o cancelada");
+    // ---------------- Helpers privados ----------------
+    private void validarHorario(LocalTime inicio, LocalTime fin) {
+        if (!inicio.isBefore(fin)) {
+            throw new BusinessRuleException("La hora de inicio debe ser anterior a la hora de fin");
         }
     }
 
-    private void validarHorario(LocalTime horaInicio, LocalTime horaFin) {
-        if (horaInicio == null || horaFin == null) {
-            throw new RuntimeException("La hora de inicio y fin son obligatorias");
+    private Grupo resolverGrupo(Long grupoId) {
+        Grupo g = grupoRepository.findById(grupoId)
+        .orElseThrow(() -> new ResourceNotFoundException("Grupo no encontrado con ID: " + grupoId));
+        
+        if (!Boolean.TRUE.equals(g.getActivo())) {
+            throw new BusinessRuleException("No se puede asignar una clase a un grupo inactivo");
         }
+        return g;
+    }
 
-        if (horaInicio.isAfter(horaFin)) {
-            throw new RuntimeException("La hora de inicio no puede ser después de la hora de fin");
-        }
-
-        if (horaInicio.equals(horaFin)) {
-            throw new RuntimeException("La hora de inicio y fin no pueden ser iguales");
+    /** excluirId = -1L cuando se crea (ningún ID es negativo; null rompería la consulta) */
+    private void validarHorarioLibre(Long grupoId, ClaseRequestDTO req, Long excluirId) {
+        if (Boolean.TRUE.equals(claseRepository.existsClaseEnHorario(grupoId, req.fechClase(), req.horaInicio(), req.horaFin(), excluirId))) {
+            throw new ConflictException("Ya existe una clase en ese horario para este grupo");
         }
     }
 
-    private Grupo validarGrupo(Long grupoId) {
-        if (grupoId == null) {
-            throw new RuntimeException("La clase debe tener un grupo asociado");
+    private String normalizarEstado(String estado) {
+        String e = estado.trim().toLowerCase();
+        if (!TRANSICIONES.containsKey(e)) {
+            throw new BusinessRuleException("Estado no válido. Debe ser: programada, en_curso, completada o cancelada");
         }
-
-        Grupo grupo = grupoRepository.findById(grupoId)
-                .orElseThrow(() -> new RuntimeException("Grupo no encontrado con ID: " + grupoId));
-
-        if (!grupo.getActivo()) {
-            throw new RuntimeException("No se puede crear una clase para un grupo inactivo");
-        }
-
-        return grupo;
+        return e;
     }
 
-    private void validarHorarioDisponible(Long grupoId, LocalDate fecha, LocalTime horaInicio, LocalTime horaFin, Long claseId) {
-        if (claseRepository.existsClaseEnHorario(grupoId, fecha, horaInicio, horaFin, claseId)) {
-            throw new RuntimeException("Ya existe una clase programada en el mismo horario para este grupo");
-        }
-    }
+    // --------------------------------------------- CRUD ---------------------------------------------
+
     @Override
-    public Clase create(Clase clase) {
-        // Validar grupo
-        Long grupoId = clase.getGrupo() != null ? clase.getGrupo().getId() : null;
-        Grupo grupo = validarGrupo(grupoId);
+    public Clase create(ClaseRequestDTO req) {
+        validarHorario(req.horaInicio(), req.horaFin());
+        Grupo grupo = resolverGrupo(req.grupoId());
+        validarHorarioLibre(grupo.getId(), req, -1L);
 
-        // Validar fecha
-        if (clase.getFechClase() == null) {
-            throw new RuntimeException("La fecha de la clase es obligatoria");
-        }
-
-        // Validar horario
-        validarHorario(clase.getHoraInicio(), clase.getHoraFin());
-
-        // Validar estado
-        validarEstado(clase.getEstado());
-
-        // Verificar que no exista otra clase en el mismo horario para el grupo
-        validarHorarioDisponible(grupoId, clase.getFechClase(), clase.getHoraInicio(), clase.getHoraFin(), null);
-
-        clase.setGrupo(grupo);
+        Clase clase = Clase.builder()
+            .fechClase(req.fechClase())
+            .horaInicio(req.horaInicio())
+            .horaFin(req.horaFin())
+            .estado(PROGRAMADA)                          // siempre nace programada
+            .activo(req.activo() != null ? req.activo() : true)
+            .grupo(grupo)
+        .build();
 
         return claseRepository.save(clase);
     }
 
     @Override
-    public Clase update(Long id, Clase claseActualizada) {
-        Clase claseExistente = claseRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Clase no encontrada con ID: " + id));
+    public Clase update(Long id, ClaseRequestDTO req) {
+        Clase existente = findById(id);
 
-        // Validar fecha
-        if (claseActualizada.getFechClase() == null) {
-            throw new RuntimeException("La fecha de la clase es obligatoria");
+        if (COMPLETADA.equals(existente.getEstado()) || CANCELADA.equals(existente.getEstado())) {
+            throw new ConflictException("No se puede modificar una clase " + existente.getEstado());
         }
 
-        // Validar horario
-        validarHorario(claseActualizada.getHoraInicio(), claseActualizada.getHoraFin());
+        validarHorario(req.horaInicio(), req.horaFin());
 
-        // Validar estado
-        validarEstado(claseActualizada.getEstado());
+        // Solo se valida el grupo (existe y está activo) si cambió
+        Grupo grupo = existente.getGrupo().getId().equals(req.grupoId())
+            ? existente.getGrupo()
+        : resolverGrupo(req.grupoId());
 
-        // Si la clase ya está completada o cancelada, no se puede modificar
-        if (claseExistente.getEstado().equalsIgnoreCase("completada") ||
-                claseExistente.getEstado().equalsIgnoreCase("cancelada")) {
-            throw new RuntimeException("No se puede modificar una clase " +
-                    claseExistente.getEstado().toLowerCase());
-        }
+        validarHorarioLibre(grupo.getId(), req, id);
 
-        // Si se cambia el grupo, validar que exista y esté activo
-        Long nuevoGrupoId = claseActualizada.getGrupo() != null ?
-                claseActualizada.getGrupo().getId() : null;
-        Long grupoActualId = claseExistente.getGrupo().getId();
+        existente.setFechClase(req.fechClase());
+        existente.setHoraInicio(req.horaInicio());
+        existente.setHoraFin(req.horaFin());
+        existente.setGrupo(grupo);
+        if (req.activo() != null) existente.setActivo(req.activo());
 
-        if (nuevoGrupoId != null && !nuevoGrupoId.equals(grupoActualId)) {
-            Grupo grupo = validarGrupo(nuevoGrupoId);
-
-            // Verificar que no exista otra clase en el mismo horario para el nuevo grupo
-            validarHorarioDisponible(
-                    nuevoGrupoId,
-                    claseActualizada.getFechClase(),
-                    claseActualizada.getHoraInicio(),
-                    claseActualizada.getHoraFin(),
-                    id
-            );
-
-            claseExistente.setGrupo(grupo);
-        } else {
-            // Verificar que no exista otra clase en el mismo horario para el mismo grupo
-            validarHorarioDisponible(
-                    grupoActualId,
-                    claseActualizada.getFechClase(),
-                    claseActualizada.getHoraInicio(),
-                    claseActualizada.getHoraFin(),
-                    id
-            );
-        }
-
-        claseExistente.setFechClase(claseActualizada.getFechClase());
-        claseExistente.setHoraInicio(claseActualizada.getHoraInicio());
-        claseExistente.setHoraFin(claseActualizada.getHoraFin());
-        claseExistente.setEstado(claseActualizada.getEstado());
-        claseExistente.setActivo(claseActualizada.getActivo());
-
-        return claseRepository.save(claseExistente);
+        return claseRepository.save(existente);
     }
 
     @Override
     public Clase cambiarEstado(Long id, String nuevoEstado) {
-        Clase clase = claseRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Clase no encontrada con ID: " + id));
+        Clase clase = findById(id);
+        String destino = normalizarEstado(nuevoEstado);
 
-        validarEstado(nuevoEstado);
-
-        String nuevoEstadoLower = nuevoEstado.toLowerCase();
-
-        // Si la clase ya está completada o cancelada, no se puede cambiar
-        if (clase.getEstado().equalsIgnoreCase("completada") ||
-                clase.getEstado().equalsIgnoreCase("cancelada")) {
-            throw new RuntimeException("No se puede cambiar el estado de una clase " +
-                    clase.getEstado().toLowerCase());
+        if (!TRANSICIONES.get(clase.getEstado()).contains(destino)) {
+            throw new ConflictException("No se puede pasar de '" + clase.getEstado() + "' a '" + destino + "'");
         }
 
-        clase.setEstado(nuevoEstadoLower);
+        clase.setEstado(destino);
         return claseRepository.save(clase);
     }
 
     @Override
-    public Clase iniciar(Long id) {
-        return cambiarEstado(id, "en_curso");
-    }
-
-    @Override
-    public Clase completar(Long id) {
-        return cambiarEstado(id, "completada");
-    }
-
-    @Override
-    public Clase cancelar(Long id) {
-        return cambiarEstado(id, "cancelada");
-    }
-
-    @Override
     public void deleteLogical(Long id) {
-        Clase clase = claseRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Clase no encontrada con ID: " + id));
-
-        // Verificar si tiene asistencias asociadas
-        if (claseRepository.hasAsistenciasAsociadas(id)) {
-            throw new RuntimeException("No se puede desactivar la clase porque tiene asistencias asociadas");
+        Clase clase = findById(id);
+        if (Boolean.TRUE.equals(claseRepository.hasAsistenciasAsociadas(id))) {
+            throw new ConflictException("No se puede desactivar la clase porque tiene asistencias asociadas");
         }
-
         clase.setActivo(false);
         claseRepository.save(clase);
     }
 
+    // --------------------------------------------- Busquedas -------------------------------------------
+
     @Override
+    @Transactional(readOnly = true)
     public Clase findById(Long id) {
         return claseRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Clase no encontrada con ID: " + id));
+            .orElseThrow(() -> new ResourceNotFoundException("Clase no encontrada con ID: " + id));
     }
 
     @Override
-    public Clase findByIdWithGrupo(Long id) {
-        return claseRepository.findByIdWithGrupo(id)
-                .orElseThrow(() -> new RuntimeException("Clase no encontrada con ID: " + id));
+    @Transactional(readOnly = true)
+    public List<Clase> search(ClaseFiltro f) {
+        return claseRepository.findAll(buildSpec(f), Sort.by(Sort.Order.desc("fechClase"), Sort.Order.asc("horaInicio")));
     }
 
     @Override
-    public Clase findByIdWithAllRelations(Long id) {
-        return claseRepository.findByIdWithAllRelations(id)
-                .orElseThrow(() -> new RuntimeException("Clase no encontrada con ID: " + id));
+    @Transactional(readOnly = true)
+    public Page<Clase> search(ClaseFiltro f, Pageable pageable) {
+        return claseRepository.findAll(buildSpec(f), pageable);
     }
 
-    @Override
-    public List<Clase> findAll() {
-        return claseRepository.findAllOrderByFechaHora();
-    }
-
-    @Override
-    public List<Clase> findAllWithGrupo() {
-        return claseRepository.findAllWithGrupo();
-    }
-
-    @Override
-    public List<Clase> findActivas() {
-        return claseRepository.findByActivoTrue();
-    }
-
-    @Override
-    public List<Clase> findActivasWithGrupo() {
-        return claseRepository.findAllActivasWithGrupo();
-    }
-
-    @Override
-    public List<Clase> findByEstado(String estado) {
-        return claseRepository.findByEstadoOrderByFechaHora(estado);
-    }
-
-    @Override
-    public List<Clase> findByGrupo(Long grupoId) {
-        return claseRepository.findByGrupoIdOrderByFechaHora(grupoId);
-    }
-
-    @Override
-    public List<Clase> findActivasByGrupo(Long grupoId) {
-        return claseRepository.findActivasByGrupoIdOrderByFechaHora(grupoId);
-    }
-
-    @Override
-    public List<Clase> findByGrupoAndFecha(Long grupoId, LocalDate fecha) {
-        if (fecha == null) {
-            throw new RuntimeException("La fecha es obligatoria");
-        }
-        return claseRepository.findByGrupoIdAndFecha(grupoId, fecha);
-    }
-
-    @Override
-    public List<Clase> findByGrupoAndFechasBetween(Long grupoId, LocalDate fechaInicio, LocalDate fechaFin) {
-        if (fechaInicio == null || fechaFin == null) {
-            throw new RuntimeException("La fecha de inicio y fin son obligatorias");
+    private Specification<Clase> buildSpec(ClaseFiltro f) {
+        if ((f.desde() == null) != (f.hasta() == null)) {
+            throw new BusinessRuleException("Debe indicar desde y hasta juntos");
         }
 
-        if (fechaInicio.isAfter(fechaFin)) {
-            throw new RuntimeException("La fecha de inicio no puede ser después de la fecha de fin");
+        if (f.desde() != null && f.desde().isAfter(f.hasta())) {
+            throw new BusinessRuleException("'desde' no puede ser posterior a 'hasta'");
         }
 
-        return claseRepository.findByGrupoIdAndFechasBetween(grupoId, fechaInicio, fechaFin);
-    }
-
-    @Override
-    public List<Clase> findByFecha(LocalDate fecha) {
-        if (fecha == null) {
-            throw new RuntimeException("La fecha es obligatoria");
-        }
-        return claseRepository.findByFechClase(fecha);
-    }
-
-    @Override
-    public List<Clase> findByFechaWithGrupo(LocalDate fecha) {
-        if (fecha == null) {
-            throw new RuntimeException("La fecha es obligatoria");
-        }
-        return claseRepository.findByFechaWithGrupo(fecha);
-    }
-
-    @Override
-    public List<Clase> findByFechasBetween(LocalDate fechaInicio, LocalDate fechaFin) {
-        if (fechaInicio == null || fechaFin == null) {
-            throw new RuntimeException("La fecha de inicio y fin son obligatorias");
+        if (f.fecha() != null && f.desde() != null) {
+            throw new BusinessRuleException("Use 'fecha' o 'desde+hasta', no ambos");
         }
 
-        if (fechaInicio.isAfter(fechaFin)) {
-            throw new RuntimeException("La fecha de inicio no puede ser después de la fecha de fin");
-        }
+        return (root, query, cb) -> {
+            List<Predicate> p = new ArrayList<>();
+            if (f.grupoId() != null) {
+                p.add(cb.equal(root.get("grupo").get("id"), f.grupoId()));
+            }
+            
+            if (f.categoriaId() != null) {
+                p.add(cb.equal(root.get("grupo").get("cate").get("id"), f.categoriaId()));
+            }
 
-        return claseRepository.findByFechClaseBetween(fechaInicio, fechaFin);
+            if (f.sucursalId() != null) {
+                p.add(cb.equal(root.get("grupo").get("sucursal").get("id"), f.sucursalId()));
+            }
+
+            if (f.clubId() != null) {
+                p.add(cb.equal(root.get("grupo").get("sucursal").get("club").get("id"), f.clubId()));
+            }
+
+            if (f.estado() != null && !f.estado().isBlank()) {
+                p.add(cb.equal(root.get("estado"), f.estado().trim().toLowerCase()));
+            }
+
+            if (f.activo() != null) {
+                p.add(cb.equal(root.get("activo"), f.activo()));
+            }
+
+            if (f.fecha() != null) {
+                p.add(cb.equal(root.get("fechClase"), f.fecha()));
+            }
+
+            if (f.desde() != null) {
+                p.add(cb.between(root.<LocalDate>get("fechClase"), f.desde(), f.hasta()));
+            }
+
+            return cb.and(p.toArray(new Predicate[0]));
+        };
     }
 
+    // --------------------------------------------- Estadistica ------------------------------------------
     @Override
-    public List<Clase> findByCategoria(Long categoriaId) {
-        return claseRepository.findByCategoriaId(categoriaId);
-    }
-
-    @Override
-    public List<Clase> findActivasByCategoria(Long categoriaId) {
-        return claseRepository.findActivasByCategoriaId(categoriaId);
-    }
-
-    @Override
-    public List<Clase> findBySucursal(Long sucursalId) {
-        return claseRepository.findBySucursalId(sucursalId);
-    }
-
-    @Override
-    public List<Clase> findActivasBySucursal(Long sucursalId) {
-        return claseRepository.findActivasBySucursalId(sucursalId);
-    }
-
-    @Override
-    public List<Clase> findByClub(Long clubId) {
-        return claseRepository.findByClubId(clubId);
-    }
-
-    @Override
-    public List<Clase> findActivasByClub(Long clubId) {
-        return claseRepository.findActivasByClubId(clubId);
-    }
-
-    // ============================================================
-    // VALIDACIONES Y UTILIDADES
-    // ============================================================
-
-    @Override
-    public boolean existsById(Long id) {
-        return claseRepository.existsById(id);
-    }
-
-    @Override
-    public boolean isActiva(Long id) {
-        Boolean activo = claseRepository.isClaseActiva(id);
-        if (activo == null) {
-            throw new RuntimeException("Clase no encontrada con ID: " + id);
-        }
-        return activo;
-    }
-
-    @Override
-    public boolean existsClaseEnHorario(Long grupoId, LocalDate fecha, LocalTime horaInicio, LocalTime horaFin) {
-        validarHorario(horaInicio, horaFin);
-        return claseRepository.existsClaseEnHorario(grupoId, fecha, horaInicio, horaFin, null);
-    }
-
-    // ============================================================
-    // ESTADÍSTICAS
-    // ============================================================
-
-    @Override
+    @Transactional(readOnly = true)
     public EstadisticasClaseDTO getEstadisticas() {
-        return EstadisticasClaseDTO.builder()
-                .total(claseRepository.count())
-                .activas(claseRepository.countClasesActivas())
-                .inactivas(claseRepository.countClasesInactivas())
-                .clasesPorEstado(claseRepository.countClasesByEstado())
-                .clasesPorGrupo(claseRepository.countClasesByGrupo())
-                .clasesActivasPorGrupo(claseRepository.countClasesActivasByGrupo())
-                .clasesPorCategoria(claseRepository.countClasesByCategoria())
-                .clasesPorSucursal(claseRepository.countClasesBySucursal())
-                .clasesPorMes(claseRepository.countClasesByMes())
-                .clasesPorDiaSemana(claseRepository.countClasesByDiaSemana())
-                .build();
+        return new EstadisticasClaseDTO(
+            claseRepository.count(),
+            claseRepository.countClasesActivas(),
+            claseRepository.countClasesInactivas(),
+            toConteos(claseRepository.countClasesByEstado()),
+            toConteos(claseRepository.countClasesByGrupo()),
+            toConteos(claseRepository.countClasesActivasByGrupo()),
+            toConteos(claseRepository.countClasesByCategoria()),
+            toConteos(claseRepository.countClasesBySucursal()),
+            claseRepository.countClasesByMes().stream()
+                .map(r -> new ConteoMesDTO(
+                    ((Number) r[0]).intValue(),
+                    ((Number) r[1]).intValue(),
+                    ((Number) r[2]).longValue()
+                ))
+                .toList(),
+            claseRepository.countClasesByDiaSemana().stream()
+                .map(r -> new ConteoDTO(
+                    nombreDia(
+                        ((Number) r[0]).intValue()),
+                        ((Number) r[1]).longValue()
+                    )
+                )
+                .toList()
+        );
+    }
+
+    private List<ConteoDTO> toConteos(List<Object[]> filas) {
+        return filas.stream()
+            .map(r -> new ConteoDTO(String.valueOf(r[0]), ((Number) r[1]).longValue()))
+        .toList();
+    }
+
+    private String nombreDia(int dow) {
+        return List.of("domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado").get(dow);
     }
 }

@@ -1,28 +1,18 @@
 package com.clubdeportivo.dtos.inscripcion;
 
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
 import java.util.List;
 
-@Data
-@Builder
-@AllArgsConstructor
-@NoArgsConstructor
-public class EstadisticasInscripcionDTO {
-    private Long total;
-    private Long activas;
-    private Long inactivas;
-    private Long suspendidas;
-    private Long finalizadas;
-    private List<Object[]> inscripcionesPorEstado;
-    private List<Object[]> inscripcionesPorMetodoPago;
-    private List<Object[]> inscripcionesPorMes;
-    private List<Object[]> inscripcionesPorAlumno;
-    private List<Object[]> inscripcionesPorGrupo;
-    private List<Object[]> inscripcionesActivasPorGrupo;
-    private List<Object[]> inscripcionesPorCategoria;
-    private List<Object[]> inscripcionesPorSucursal;
-}
+import com.clubdeportivo.dtos.common.ConteoDTO;
+import com.clubdeportivo.dtos.common.ConteoMesDTO;
+
+public record EstadisticasInscripcionDTO(
+    Long total, Long activas, Long inactivas, Long suspendidas, Long finalizadas,
+    List<ConteoDTO> porEstado,
+    List<ConteoDTO> porMetodoPago,
+    List<ConteoMesDTO> porMes,
+    List<ConteoDTO> porAlumno,
+    List<ConteoDTO> porGrupo,
+    List<ConteoDTO> activasPorGrupo,
+    List<ConteoDTO> porCategoria,
+    List<ConteoDTO> porSucursal
+) {}

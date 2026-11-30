@@ -1,112 +1,150 @@
 package com.clubdeportivo.controllers;
 
-import com.clubdeportivo.dtos.deporte.EstadisticasDeporteDTO;
-import com.clubdeportivo.models.Deporte;
-import com.clubdeportivo.services.deporte.IDeporteService;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.media.Content;
-import io.swagger.v3.oas.annotations.media.Schema;
-import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-
+import java.net.URI;
 import java.util.List;
 
-@Slf4j
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import com.clubdeportivo.dtos.deporte.DeporteFiltro;
+import com.clubdeportivo.dtos.deporte.DeporteResponseDTO;
+import com.clubdeportivo.dtos.deporte.EstadisticasDeporteDTO;
+import com.clubdeportivo.dtos.deporte.DeporteOpcionDTO;
+import com.clubdeportivo.dtos.deporte.DeporteRequestDTO;
+import com.clubdeportivo.mappers.deporte.DeporteMapper;
+import com.clubdeportivo.models.Deporte;
+import com.clubdeportivo.services.deporte.IDeporteService;
+
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j 
 @RestController
 @RequestMapping("api/v1/deportes")
-@RequiredArgsConstructor
-@Tag(name = "Deportes", description = "Endpoints for deportes")
+@RequiredArgsConstructor 
+@Tag (name = "Deportes", description = "Endpoints for deportes")
 public class DeporteController {
 
     private final IDeporteService deporteService;
+    private final DeporteMapper deporteMapper;
 
-    @GetMapping("/list-all")
-    @Operation(
-            summary = "LIst All deportes and return Arrays",
-            description = "returns a complete list of the entered sports",
-            tags = {"Deportes"},
-            responses = {
-                    @ApiResponse(
-                            responseCode = "200",
-                            description = "Example of a successful sports list",
-                            content = @Content(
-                                    mediaType = "application/json",
-                                    schema = @Schema(implementation = Deporte.class)
-                            )
-                    ),
-                    @ApiResponse(
-                            responseCode = "204",
-                            description = "sample with no data"
-                    )
-            }
-    )
-    public ResponseEntity<List<Deporte>> getAll() {
-        return ResponseEntity.ok(deporteService.findAll());
+    /**
+     * =====================================================================
+     * Métodos GET
+     * =====================================================================  
+    */
+
+    /**
+     * Listamos todos los deportes disponibles y también realizamos busquedas por filtros
+     * @param filtro -> filtros opcionales para buscar x deporte
+     * @return       -> devuelve un objeto json 
+    */
+    @GetMapping
+    public ResponseEntity<List<DeporteResponseDTO>> getAll(DeporteFiltro filtro) {
+        return ResponseEntity.ok(deporteMapper.toResponseList(deporteService.search(filtro)));
     }
 
-    @GetMapping("/list-activos")
-    public ResponseEntity<List<Deporte>> getActivos() {
-        return ResponseEntity.ok(deporteService.findActivos());
+    /**
+     * Buscamos un deporte por su ID
+     * @param id -> identificador del deporte que necesitamos buscar
+     * @return   -> devuelve un objeto json
+    */
+    @GetMapping("/{id}")
+    public ResponseEntity<DeporteResponseDTO> getById(@PathVariable Long id) {
+        return ResponseEntity.ok(deporteMapper.toResponse(deporteService.findById(id)));
     }
 
-    @GetMapping("/list/{id}")
-    public ResponseEntity<Deporte> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(deporteService.findById(id));
+    /**
+     * busca deportes que solo estén activos 
+     * @param soloActivos -> solo deportes activos
+     * @return            -> devuelve un objeto json 
+    */
+    @GetMapping("/opciones")
+    public ResponseEntity<List<DeporteOpcionDTO>> getOpciones(@RequestParam(defaultValue = "true") boolean soloActivos) {
+        var filtro = new DeporteFiltro(soloActivos ? true : null, null);
+        return ResponseEntity.ok(deporteMapper.toOpcionesList(deporteService.search(filtro)));
     }
 
-    @GetMapping("/buscar")
-    public ResponseEntity<List<Deporte>> search(@RequestParam(required = false) String nombre) {
-        return ResponseEntity.ok(deporteService.searchByNombre(nombre));
+    /**
+     * =====================================================================
+     * Método POST
+     * =====================================================================  
+    */
+
+    /**
+     * creamos un nuevo deporte
+     * @param request -> datos obligatorios para crear un nuevo deporte
+     * @return        -> devuelve un objeto json con los datos nuevos del deporte.
+    */
+    @PostMapping
+    public ResponseEntity<DeporteResponseDTO> create(@Valid @RequestBody DeporteRequestDTO request) {
+        Deporte created = deporteService.create(request);
+
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+            .path("/{id}")
+            .buildAndExpand(created.getId())
+        .toUri();
+
+        return ResponseEntity.created(location).body(deporteMapper.toResponse(created));
     }
 
-    @GetMapping("/nombre/{nombre}")
-    public ResponseEntity<Deporte> getByNombre(@PathVariable String nombre) {
-        return ResponseEntity.ok(deporteService.findByNombre(nombre));
+    /**
+     * =====================================================================
+     * Método PUT
+     * =====================================================================  
+    */
+
+    /**
+     * Actualizamos un deporte existente buscando por su identificador único
+     * @param id      -> identificador a buscar del deporte existente
+     * @param request -> datos opcionales que se pueden modificar del deporte 
+     * @return        -> devuelve un objeto json
+    */
+    @PutMapping("/{id}")
+    public ResponseEntity<DeporteResponseDTO> update(@PathVariable Long id, @Valid @RequestBody DeporteRequestDTO request) {
+        return ResponseEntity.ok(deporteMapper.toResponse(deporteService.update(id, request)));
     }
 
-    @PostMapping("/create-deporte")
-    public ResponseEntity<Deporte> create(@RequestBody Deporte deporte) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(deporteService.create(deporte));
-    }
+    /**
+     * =====================================================================
+     * Método DELETE
+     * =====================================================================  
+    */
 
-    @PutMapping("/update-deporte/{id}")
-    public ResponseEntity<Deporte> update(@PathVariable Long id, @RequestBody Deporte deporte) {
-        return ResponseEntity.ok(deporteService.update(id, deporte));
-    }
-
-    @DeleteMapping("/delete-deporte/{id}")
+    /**
+     * Eliminamos un objeto existente de un deporte que ya no se utilice
+     * @param id -> identificador del deporte a eliminar
+     * @return   -> devuelve un objeto del deporte eliminado.
+    */
+    @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         deporteService.delete(id);
         return ResponseEntity.noContent().build();
     }
 
-    @GetMapping("/select")
-    public ResponseEntity<List<Object[]>> getSelectOptions() {
-        return ResponseEntity.ok(deporteService.getDeportesParaSelect());
-    }
+    /**
+     * =====================================================================
+     * Métodos GET de estadistica
+     * =====================================================================  
+    */
 
-    @GetMapping("/select/todos")
-    public ResponseEntity<List<Object[]>> getTodosSelectOptions() {
-        return ResponseEntity.ok(deporteService.getTodosDeportesParaSelect());
-    }
-
-    @GetMapping("/estadistica")
-    public ResponseEntity<EstadisticasDeporteDTO> getEstadistica(){
+    /**
+     * Realiza un reporte de estadisticas de deportes activos
+     * @return -> devuelve un objeto de lista de deportes activos con estadistica de conteos
+    */
+    @GetMapping("/estadisticas")
+    public ResponseEntity<EstadisticasDeporteDTO> getEstadisticas() {
         return ResponseEntity.ok(deporteService.getEstadisticas());
-    }
-
-    @GetMapping("/validar/{id}/activo")
-    public ResponseEntity<Boolean> isActivo(@PathVariable Long id) {
-        return ResponseEntity.ok(deporteService.isActivo(id));
-    }
-
-    @GetMapping("/validar/existe/{id}")
-    public ResponseEntity<Boolean> existsById(@PathVariable Long id) {
-        return ResponseEntity.ok(deporteService.existsById(id));
     }
 }

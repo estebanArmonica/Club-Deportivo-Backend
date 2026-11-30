@@ -2,6 +2,7 @@ package com.clubdeportivo.repositories;
 
 import com.clubdeportivo.models.Sucursal;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -10,7 +11,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface ISucursalRepository extends JpaRepository<Sucursal, Long> {
+public interface ISucursalRepository extends JpaRepository<Sucursal, Long>, JpaSpecificationExecutor<Sucursal> {
     /**
      * Buscar sucursal por nombre (exacto)
      */
@@ -34,15 +35,8 @@ public interface ISucursalRepository extends JpaRepository<Sucursal, Long> {
     /**
      * Verificar si existe una sucursal por nombre
      */
-    Boolean existsByNombre(String nombre);
-
-    /**
-     * Verificar si existe una sucursal por nombre (ignorando un ID específico)
-     */
-    @Query("SELECT CASE WHEN COUNT(s) > 0 THEN true ELSE false END " +
-            "FROM Sucursal s " +
-            "WHERE s.nombre = :nombre AND s.id != :id")
-    Boolean existsByNombreAndIdNot(@Param("nombre") String nombre, @Param("id") Long id);
+    Boolean existsByNombreIgnoreCaseAndClubId(String nombre, Long clubId);
+    Boolean existsByNombreIgnoreCaseAndClubIdAndIdNot(String nombre, Long clubId, Long id);
 
     // ============================================================
     // BÚSQUEDAS POR CLUB
@@ -211,20 +205,20 @@ public interface ISucursalRepository extends JpaRepository<Sucursal, Long> {
      * Verificar si una sucursal tiene grupos asociados
      */
     @Query("SELECT CASE WHEN COUNT(g) > 0 THEN true ELSE false END " +
-            "FROM Grupo g WHERE g.sucursal.id = :sucursalId")
-    Boolean hasGruposAsociados(@Param("sucursalId") Long sucursalId);
+           "FROM Grupo g WHERE g.sucursal.id = :sucursalId AND g.activo = true")
+    Boolean hasGruposActivos(@Param("sucursalId") Long sucursalId);
 
     /**
      * Verificar si una sucursal tiene canchas asociadas
      */
     @Query("SELECT CASE WHEN COUNT(c) > 0 THEN true ELSE false END " +
-            "FROM Cancha c WHERE c.sucursal.id = :sucursalId")
-    Boolean hasCanchasAsociadas(@Param("sucursalId") Long sucursalId);
+           "FROM Cancha c WHERE c.sucursal.id = :sucursalId AND c.disponible = true")
+    Boolean hasCanchasDisponibles(@Param("sucursalId") Long sucursalId);
 
     /**
      * Verificar si una sucursal tiene encargados asociados
      */
     @Query("SELECT CASE WHEN COUNT(e) > 0 THEN true ELSE false END " +
-            "FROM EncargadoSucursal e WHERE e.sucursal.id = :sucursalId")
-    Boolean hasEncargadosAsociados(@Param("sucursalId") Long sucursalId);
+           "FROM EncargadoSucursal e WHERE e.id.idSucursal = :sucursalId AND e.activo = true")
+    Boolean hasEncargadosActivos(@Param("sucursalId") Long sucursalId);
 }

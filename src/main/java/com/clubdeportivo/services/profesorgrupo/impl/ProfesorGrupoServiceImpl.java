@@ -1,317 +1,217 @@
 package com.clubdeportivo.services.profesorgrupo.impl;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.clubdeportivo.dtos.common.ConteoDTO;
+import com.clubdeportivo.dtos.common.ConteoMesDTO;
 import com.clubdeportivo.dtos.profesorgrupo.EstadisticasProfesorGrupoDTO;
 import com.clubdeportivo.dtos.profesorgrupo.GrupoResumenProfesorDTO;
+import com.clubdeportivo.dtos.profesorgrupo.ProfesorGrupoCreateDTO;
+import com.clubdeportivo.dtos.profesorgrupo.ProfesorGrupoFiltro;
+import com.clubdeportivo.errors.BusinessRuleException;
+import com.clubdeportivo.errors.ConflictException;
+import com.clubdeportivo.errors.ResourceNotFoundException;
 import com.clubdeportivo.models.Grupo;
 import com.clubdeportivo.models.ProfesorGrupo;
 import com.clubdeportivo.models.Usuario;
 import com.clubdeportivo.repositories.IGrupoRepository;
 import com.clubdeportivo.repositories.IProfesorGrupoRepository;
 import com.clubdeportivo.repositories.IUsuarioRepository;
-import com.clubdeportivo.repositories.IInscripcionRepository;
-
 import com.clubdeportivo.services.profesorgrupo.IProfesorGrupoService;
+
+import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
-import java.util.List;
-import java.util.stream.Collectors;
-
-@Slf4j
-@Service
-@Transactional
-@RequiredArgsConstructor
+@Slf4j 
+@Service 
+@Transactional 
+@RequiredArgsConstructor 
 public class ProfesorGrupoServiceImpl implements IProfesorGrupoService {
+    private static final ZoneId ZONA = ZoneId.of("America/Santiago");
+
     private final IProfesorGrupoRepository profesorGrupoRepository;
     private final IUsuarioRepository usuarioRepository;
     private final IGrupoRepository grupoRepository;
-    private final IInscripcionRepository inscripcionRepository;
 
-    /**
-     * Validaciones privadas
-     */
-    private Usuario validarUsuarioProfesor(Long usuarioId) {
-        if (usuarioId == null) {
-            throw new RuntimeException("La asignación debe tener un usuario (profesor) asociado");
+    // ---------------- Helpers privados ----------------
+    private Usuario resolverProfesor(Long usuarioId) {
+        Usuario u = usuarioRepository.findById(usuarioId)
+                .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado con ID: " + usuarioId));
+        if (!Boolean.TRUE.equals(u.getIsActive())) {
+            throw new BusinessRuleException("No se puede asignar un usuario inactivo como profesor");
+        }
+        return u;
+    }
+
+    private Grupo resolverGrupo(Long grupoId) {
+        Grupo g = grupoRepository.findById(grupoId)
+                .orElseThrow(() -> new ResourceNotFoundException("Grupo no encontrado con ID: " + grupoId));
+        if (!Boolean.TRUE.equals(g.getActivo())) {
+            throw new BusinessRuleException("No se puede asignar un profesor a un grupo inactivo");
+        }
+        return g;
+    }
+
+
+    // ---------------- CRUD ----------------
+
+    @Override
+    public ProfesorGrupo create(ProfesorGrupoCreateDTO req) {
+        Usuario profesor = resolverProfesor(req.profesorId());
+        Grupo grupo = resolverGrupo(req.grupoId());
+
+        var id = new ProfesorGrupo.ProfesorGrupoId(profesor.getId(), grupo.getId());
+        Optional<ProfesorGrupo> previa = profesorGrupoRepository.findById(id);
+
+        if (previa.isPresent()) {
+            if (Boolean.TRUE.equals(previa.get().getActivo())) {
+                throw new ConflictException("El profesor ya está asignado activamente a este grupo");
+            }
+            // La PK impide crear otra fila: se reactiva la existente
+            previa.get().setActivo(true);
+            return profesorGrupoRepository.save(previa.get());
         }
 
-        Usuario usuario = usuarioRepository.findById(usuarioId)
-                .orElseThrow(() -> new RuntimeException("Usuario no encontrado con ID: " + usuarioId));
+        ProfesorGrupo asignacion = ProfesorGrupo.builder()
+            .id(id)
+            .user(profesor)
+            .grupo(grupo)
+            .fechCreacion(LocalDate.now(ZONA))
+            .activo(true)
+        .build();
 
-        if (!usuario.getIsActive()) {
-            throw new RuntimeException("No se puede asignar un usuario inactivo como profesor");
+        return profesorGrupoRepository.save(asignacion);
+    }
+
+    @Override
+    public ProfesorGrupo cambiarActivo(ProfesorGrupo.ProfesorGrupoId id, boolean activo) {
+        ProfesorGrupo existente = findById(id);
+
+        // Al reactivar, profesor y grupo deben seguir activos
+        if (activo && !Boolean.TRUE.equals(existente.getActivo())) {
+            resolverProfesor(id.getIdProfesor());
+            resolverGrupo(id.getIdGrupo());
         }
 
-        return usuario;
+        existente.setActivo(activo);
+        return profesorGrupoRepository.save(existente);
     }
 
-    private Grupo validarGrupo(Long grupoId) {
-        if (grupoId == null) {
-            throw new RuntimeException("La asignación debe tener un grupo asociado");
-        }
-
-        Grupo grupo = grupoRepository.findById(grupoId)
-                .orElseThrow(() -> new RuntimeException("Grupo no encontrado con ID: " + grupoId));
-
-        if (!grupo.getActivo()) {
-            throw new RuntimeException("No se puede asignar un profesor a un grupo inactivo");
-        }
-
-        return grupo;
-    }
-
-    private void validarAsignacionUnica(Long usuarioId, Long grupoId, Long profesorGrupoId) {
-        if (profesorGrupoRepository.existsUsuarioAsignadoGrupo(usuarioId, grupoId, profesorGrupoId)) {
-            throw new RuntimeException("El usuario ya está asignado como profesor de este grupo");
+    @Override
+    public void deleteLogical(ProfesorGrupo.ProfesorGrupoId id) {
+        ProfesorGrupo existente = findById(id);
+        if (Boolean.TRUE.equals(existente.getActivo())) {
+            existente.setActivo(false);
+            profesorGrupoRepository.save(existente);
         }
     }
 
+    // ---------------- Búsquedas ----------------
 
-    /**
-     * CRUD de logica de negocio
-     */
-
-    /**
-     * Creamos una nueva entidad del profesor del grupo
-     * @param profesorGrupo parametro
-     * @return retorna un objeto
-     */
     @Override
-    public ProfesorGrupo create(ProfesorGrupo profesorGrupo) {
-        // validamos el usuario (profesor)
-        Long usuarioId =  profesorGrupo.getUser() != null ? profesorGrupo.getUser().getId() : null;
-        Usuario usuario = validarUsuarioProfesor(usuarioId);
+    @Transactional(readOnly = true)
+    public ProfesorGrupo findById(ProfesorGrupo.ProfesorGrupoId id) {
+        return profesorGrupoRepository.findByIdWithUsuarioAndGrupo(id.getIdProfesor(), id.getIdGrupo())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Asignación no encontrada (profesor " + id.getIdProfesor()
+                                + ", grupo " + id.getIdGrupo() + ")"));
+    }
 
-        // validamos el grupo
-        Long grupoId = profesorGrupo.getGrupo() != null ? profesorGrupo.getGrupo().getId() : null;
-        Grupo grupo = validarGrupo(grupoId);
+    @Override
+    @Transactional(readOnly = true)
+    public List<ProfesorGrupo> search(ProfesorGrupoFiltro f) {
+        Specification<ProfesorGrupo> spec = (root, query, cb) -> {
+            // Trae profesor y grupo en la misma consulta (evita N+1), salvo en consultas de conteo
+            if (query.getResultType() != Long.class && query.getResultType() != long.class) {
+                root.fetch("user", JoinType.LEFT);
+                root.fetch("grupo", JoinType.LEFT);
+            }
 
-        // validamos que el usuario no esté asignado a un grupo
-        validarAsignacionUnica(usuarioId, grupoId, null);
+            List<Predicate> p = new ArrayList<>();
+            if (f.profesorId() != null) {
+                p.add(cb.equal(root.get("id").get("idProfesor"), f.profesorId()));
+            }
+            if (f.grupoId() != null) {
+                p.add(cb.equal(root.get("id").get("idGrupo"), f.grupoId()));
+            }
+            if (f.categoriaId() != null) {
+                p.add(cb.equal(root.get("grupo").get("cate").get("id"), f.categoriaId()));
+            }
+            if (f.sucursalId() != null) {
+                p.add(cb.equal(root.get("grupo").get("sucursal").get("id"), f.sucursalId()));
+            }
+            if (f.clubId() != null) {
+                p.add(cb.equal(root.get("grupo").get("sucursal").get("club").get("id"), f.clubId()));
+            }
+            if (f.activo() != null) {
+                p.add(cb.equal(root.get("activo"), f.activo()));
+            }
+            return cb.and(p.toArray(new Predicate[0]));
+        };
 
-        // Si no se especifica fecha de creación, usamos la actual
-        if(profesorGrupo.getFechCreacion() == null) {
-            profesorGrupo.setFechCreacion(LocalDate.now());
+        return profesorGrupoRepository.findAll(spec, Sort.by("fechCreacion").descending());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<GrupoResumenProfesorDTO> getResumenByProfesor(Long profesorId) {
+        if (!usuarioRepository.existsById(profesorId)) {
+            throw new ResourceNotFoundException("Usuario no encontrado con ID: " + profesorId);
         }
 
-        profesorGrupo.setUser(usuario);
-        profesorGrupo.setGrupo(grupo);
-
-        return profesorGrupoRepository.save(profesorGrupo);
+        var filtro = new ProfesorGrupoFiltro(profesorId, null, null, null, null, true);
+        return search(filtro).stream()
+                .map(asig -> {
+                    Grupo g = asig.getGrupo();
+                    return new GrupoResumenProfesorDTO(
+                            g.getId(), g.getNombre(),
+                            g.getHoraInicio().toString(), g.getHoraFin().toString(),
+                            g.getDiasSemana(),
+                            grupoRepository.countInscripcionesActivas(g.getId()),
+                            g.getCapacidadMax());
+                })
+                .toList();
     }
 
-    @Override
-    public ProfesorGrupo update(Long id, ProfesorGrupo profesorGrupoActualizado) {
-        ProfesorGrupo profesorGrupoExistente = profesorGrupoRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Asignación no encontrada con ID: " + id));
-
-        // Si se cambia el usuario, validar que exista y esté activo
-        Long nuevoUsuarioId = profesorGrupoActualizado.getUser() != null ?
-                profesorGrupoActualizado.getUser().getId() : null;
-        Long usuarioActualId = profesorGrupoExistente.getUser().getId();
-
-        if (nuevoUsuarioId != null && !nuevoUsuarioId.equals(usuarioActualId)) {
-            Usuario usuario = validarUsuarioProfesor(nuevoUsuarioId);
-
-            // Verificar que el nuevo usuario no esté ya asignado a este grupo
-            Long grupoId = profesorGrupoActualizado.getGrupo() != null &&
-                    profesorGrupoActualizado.getGrupo().getId() != null ?
-                    profesorGrupoActualizado.getGrupo().getId() :
-                    profesorGrupoExistente.getGrupo().getId();
-
-            validarAsignacionUnica(nuevoUsuarioId, grupoId, id);
-
-            profesorGrupoExistente.setUser(usuario);
-        }
-
-        // Si se cambia el grupo, validar que exista y esté activo
-        Long nuevoGrupoId = profesorGrupoActualizado.getGrupo() != null ?
-                profesorGrupoActualizado.getGrupo().getId() : null;
-        Long grupoActualId = profesorGrupoExistente.getGrupo().getId();
-
-        if (nuevoGrupoId != null && !nuevoGrupoId.equals(grupoActualId)) {
-            Grupo grupo = validarGrupo(nuevoGrupoId);
-
-            // Verificar que el usuario no esté ya asignado al nuevo grupo
-            Long usuarioId = profesorGrupoActualizado.getUser() != null &&
-                    profesorGrupoActualizado.getUser().getId() != null ?
-                    profesorGrupoActualizado.getUser().getId() :
-                    profesorGrupoExistente.getUser().getId();
-
-            validarAsignacionUnica(usuarioId, nuevoGrupoId, id);
-
-            profesorGrupoExistente.setGrupo(grupo);
-        }
-
-        profesorGrupoExistente.setActivo(profesorGrupoActualizado.getActivo());
-
-        return profesorGrupoRepository.save(profesorGrupoExistente);
-    }
+    // ---------------- Estadísticas ----------------
 
     @Override
-    public void deleteLogical(Long id) {
-        ProfesorGrupo profesorGrupo = profesorGrupoRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Asignación no encontrada con ID: " + id));
-
-        profesorGrupo.setActivo(false);
-        profesorGrupoRepository.save(profesorGrupo);
-    }
-
-    @Override
-    public ProfesorGrupo findById(Long id) {
-        return profesorGrupoRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Asignación no encontrada con ID: " + id));
-    }
-
-    @Override
-    public ProfesorGrupo findByIdWithUsuarioAndGrupo(Long id) {
-        return profesorGrupoRepository.findByIdWithUsuarioAndGrupo(id)
-                .orElseThrow(() -> new RuntimeException("Asignación no encontrada con ID: " + id));
-    }
-
-    @Override
-    public ProfesorGrupo findByIdWithAllRelations(Long id) {
-        return profesorGrupoRepository.findByIdWithAllRelations(id)
-                .orElseThrow(() -> new RuntimeException("Asignación no encontrada con ID: " + id));
-    }
-
-    @Override
-    public List<ProfesorGrupo> findAll() {
-        return profesorGrupoRepository.findAllByOrderByFechCreacionDesc();
-    }
-
-    @Override
-    public List<ProfesorGrupo> findAllWithUsuarioAndGrupo() {
-        return profesorGrupoRepository.findAllWithUsuarioAndGrupo();
-    }
-
-    @Override
-    public List<ProfesorGrupo> findActivos() {
-        return profesorGrupoRepository.findByActivoTrueOrderByFechCreacionDesc();
-    }
-
-    @Override
-    public List<ProfesorGrupo> findActivosWithUsuarioAndGrupo() {
-        return profesorGrupoRepository.findAllActivosWithUsuarioAndGrupo();
-    }
-
-    @Override
-    public List<ProfesorGrupo> findByGrupo(Long grupoId) {
-        return profesorGrupoRepository.findByGrupoIdOrderByFechCreacionDesc(grupoId);
-    }
-
-    @Override
-    public List<ProfesorGrupo> findActivosByGrupo(Long grupoId) {
-        return profesorGrupoRepository.findActivosByGrupoId(grupoId);
-    }
-
-    @Override
-    public List<ProfesorGrupo> findByUsuario(Long usuarioId) {
-        return profesorGrupoRepository.findByUsuarioIdOrderByFechCreacionDesc(usuarioId);
-    }
-
-    @Override
-    public List<ProfesorGrupo> findActivosByUsuario(Long usuarioId) {
-        return profesorGrupoRepository.findActivosByUsuarioId(usuarioId);
-    }
-
-    @Override
-    public List<ProfesorGrupo> findByCategoria(Long categoriaId) {
-        return profesorGrupoRepository.findByCategoriaId(categoriaId);
-    }
-
-    @Override
-    public List<ProfesorGrupo> findActivosByCategoria(Long categoriaId) {
-        return profesorGrupoRepository.findActivosByCategoriaId(categoriaId);
-    }
-
-    @Override
-    public List<ProfesorGrupo> findBySucursal(Long sucursalId) {
-        return profesorGrupoRepository.findBySucursalId(sucursalId);
-    }
-
-    @Override
-    public List<ProfesorGrupo> findActivosBySucursal(Long sucursalId) {
-        return profesorGrupoRepository.findActivosBySucursalId(sucursalId);
-    }
-
-    @Override
-    public List<ProfesorGrupo> findByClub(Long clubId) {
-        return profesorGrupoRepository.findByClubId(clubId);
-    }
-
-    @Override
-    public List<ProfesorGrupo> findActivosByClub(Long clubId) {
-        return profesorGrupoRepository.findActivosByClubId(clubId);
-    }
-
-    // ============================================================
-    // VALIDACIONES
-    // ============================================================
-
-    @Override
-    public boolean existsById(Long id) {
-        return profesorGrupoRepository.existsById(id);
-    }
-
-    @Override
-    public boolean isActivo(Long id) {
-        Boolean activo = profesorGrupoRepository.isRegistroActivo(id);
-        if (activo == null) {
-            throw new RuntimeException("Asignación no encontrada con ID: " + id);
-        }
-        return activo;
-    }
-
-    @Override
-    public boolean isUsuarioAsignadoGrupo(Long usuarioId, Long grupoId) {
-        return profesorGrupoRepository.existsUsuarioAsignadoGrupo(usuarioId, grupoId, null);
-    }
-
-    @Override
-    public boolean hasProfesoresActivos(Long grupoId) {
-        return profesorGrupoRepository.hasProfesoresActivos(grupoId);
-    }
-
-    // ============================================================
-    // ESTADÍSTICAS
-    // ============================================================
-
-    @Override
+    @Transactional(readOnly = true)
     public EstadisticasProfesorGrupoDTO getEstadisticas() {
-        return EstadisticasProfesorGrupoDTO.builder()
-                .total(profesorGrupoRepository.count())
-                .activos(profesorGrupoRepository.countRegistrosActivos())
-                .inactivos(profesorGrupoRepository.countRegistrosInactivos())
-                .asignacionesPorGrupo(profesorGrupoRepository.countRegistrosByGrupo())
-                .asignacionesActivasPorGrupo(profesorGrupoRepository.countRegistrosActivosByGrupo())
-                .asignacionesPorUsuario(profesorGrupoRepository.countRegistrosByUsuario())
-                .asignacionesActivasPorUsuario(profesorGrupoRepository.countRegistrosActivosByUsuario())
-                .asignacionesPorCategoria(profesorGrupoRepository.countRegistrosByCategoria())
-                .asignacionesPorSucursal(profesorGrupoRepository.countRegistrosBySucursal())
-                .asignacionesPorMes(profesorGrupoRepository.countRegistrosByMes())
-                .build();
+        return new EstadisticasProfesorGrupoDTO(
+            profesorGrupoRepository.count(),
+            profesorGrupoRepository.countRegistrosActivos(),
+            profesorGrupoRepository.countRegistrosInactivos(),
+            toConteos(profesorGrupoRepository.countRegistrosByGrupo()),
+            toConteos(profesorGrupoRepository.countRegistrosActivosByGrupo()),
+            toConteos(profesorGrupoRepository.countRegistrosByUsuario()),
+            toConteos(profesorGrupoRepository.countRegistrosActivosByUsuario()),
+            toConteos(profesorGrupoRepository.countRegistrosByCategoria()),
+            toConteos(profesorGrupoRepository.countRegistrosBySucursal()),
+            profesorGrupoRepository.countRegistrosByMes().stream()
+                .map(r -> new ConteoMesDTO(
+                    ((Number) r[0]).intValue(),
+                    ((Number) r[1]).intValue(),
+                    ((Number) r[2]).longValue())
+                )
+            .toList()
+        );
     }
 
-    @Override
-    public List<GrupoResumenProfesorDTO> getDashboardByProfesor(Long usuarioId) {
-        List<ProfesorGrupo> asignaciones = profesorGrupoRepository.findActivosByUsuarioId(usuarioId);
-    
-        return asignaciones.stream().map(asig -> {
-            Long alumnos = inscripcionRepository.countAlumnosActivosByGrupo(asig.getGrupo().getId());
-
-            return GrupoResumenProfesorDTO.builder()
-                .idGrupo(asig.getGrupo().getId())
-                .nombreGrupo(asig.getGrupo().getNombre())
-                .horaInicio(asig.getGrupo().getHoraInicio().toString())
-                .horaFin(asig.getGrupo().getHoraFin().toString())
-                .diasSemana(asig.getGrupo().getDiasSemana())
-                .alumnosInscritos(alumnos)
-                .capacidadMaxima(asig.getGrupo().getCapacidadMax())
-                .build();
-        }).collect(Collectors.toList());
+    private List<ConteoDTO> toConteos(List<Object[]> filas) {
+        return filas.stream()
+            .map(r -> new ConteoDTO(String.valueOf(r[0]), ((Number) r[1]).longValue()))
+        .toList();
     }
 }

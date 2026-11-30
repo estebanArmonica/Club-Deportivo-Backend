@@ -11,6 +11,9 @@ import io.swagger.v3.oas.annotations.servers.Server;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 
+/**
+ * Configuración para documentación con Swagger para entornos dev y prod
+*/
 @Configuration
 @OpenAPIDefinition(
     info = @Info(

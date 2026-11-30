@@ -1,289 +1,188 @@
 package com.clubdeportivo.services.club.impl;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.clubdeportivo.dtos.club.ClubFiltro;
+import com.clubdeportivo.dtos.club.ClubRequestDTO;
 import com.clubdeportivo.dtos.club.EstadisticasClubDTO;
+import com.clubdeportivo.dtos.common.ConteoMesDTO;
+import com.clubdeportivo.errors.BusinessRuleException;
+import com.clubdeportivo.errors.ConflictException;
+import com.clubdeportivo.errors.ResourceNotFoundException;
 import com.clubdeportivo.models.Club;
 import com.clubdeportivo.repositories.IClubRepository;
 import com.clubdeportivo.services.club.IClubService;
-import jakarta.transaction.Transactional;
+
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
 
-import java.time.LocalDate;
-import java.util.List;
-import java.util.regex.Pattern;
-
-@Slf4j
-@Service
-@Transactional
-@RequiredArgsConstructor
+@Slf4j 
+@Service 
+@Transactional 
+@RequiredArgsConstructor 
 public class ClubServiceImpl implements IClubService {
-    private final IClubRepository clubRepo;
+    private static final ZoneId ZONA = ZoneId.of("America/Santiago");
+    private final IClubRepository clubRepository;
 
-    // validaciones privadas
-    private void validarEmail(String email) {
-        if(email == null || email.trim().isEmpty()) {
-            throw new RuntimeException("El email es obligatorio");
+    // ---------------- Helpers privados ----------------
+
+    private String normalizarEmail(String email) {
+        return email.trim().toLowerCase();
+    }
+
+    /** Un club solo se desactiva si no tiene sucursales ni usuarios (vale para DELETE y PUT). */
+    private void validarPuedeDesactivar(Long id) {
+        if (Boolean.TRUE.equals(clubRepository.hasSucursalesAsociadas(id))) {
+            throw new ConflictException("No se puede desactivar el club porque tiene sucursales asociadas");
         }
-
-        String emailRegex = "^[A-Za-z0-9+_.-]+@(.+)$";
-        Pattern pattern = Pattern.compile(emailRegex);
-        if(!pattern.matcher(email).matches()){
-            throw new RuntimeException("EL formato del email no es válido: " + email);
+        if (Boolean.TRUE.equals(clubRepository.hasUsuariosAsociados(id))) {
+            throw new ConflictException("No se puede desactivar el club porque tiene usuarios asociados");
         }
     }
 
-    private void validarCuit(String cuit) {
-        if (cuit == null || cuit.trim().isEmpty()) {
-            throw new RuntimeException("El CUIT es obligatorio");
+    // ---------------- CRUD ----------------
+
+    @Override
+    public Club create(ClubRequestDTO req) {
+        String nombre = req.nombre().trim();
+        String cuit   = req.cuit().trim();
+        String email  = normalizarEmail(req.email());
+
+        if (clubRepository.existsByNombreIgnoreCase(nombre)) {
+            throw new ConflictException("Ya existe un club con el nombre: " + nombre);
+        }
+        if (clubRepository.existsByCuit(cuit)) {
+            throw new ConflictException("Ya existe un club con el CUIT: " + cuit);
+        }
+        if (clubRepository.existsByEmailIgnoreCase(email)) {
+            throw new ConflictException("Ya existe un club con el email: " + email);
         }
 
-        String cuitRegex = "^\\d{2}-\\d{8}-\\d{1}$";
-        Pattern pattern = Pattern.compile(cuitRegex);
-        if (!pattern.matcher(cuit).matches()) {
-            throw new RuntimeException("El formato del CUIT no es válido. Debe ser XX-XXXXXXXX-X");
-        }
-    }
+        Club club = Club.builder()
+            .nombre(nombre)
+            .cuit(cuit)
+            .telefono(req.telefono().trim())
+            .email(email)
+            .direccion(req.direccion().trim())
+            .activo(req.activo() != null ? req.activo() : true)
+            .fechCreacion(LocalDate.now(ZONA))
+        .build();
 
-    private void validarTelefono(String telefono) {
-        if (telefono == null || telefono.trim().isEmpty()) {
-            throw new RuntimeException("El teléfono es obligatorio");
-        }
-
-        // Solo números, guiones y espacios
-        if (!telefono.matches("[0-9\\-\\s+]+")) {
-            throw new RuntimeException("El teléfono solo debe contener números, guiones, espacios y el signo +");
-        }
-    }
-
-    private void validarDireccion(String direccion) {
-        if (direccion == null || direccion.trim().isEmpty()) {
-            throw new RuntimeException("La dirección es obligatoria");
-        }
-    }
-
-    private void validarNombre(String nombre) {
-        if (nombre == null || nombre.trim().isEmpty()) {
-            throw new RuntimeException("El nombre del club es obligatorio");
-        }
+        return clubRepository.save(club);
     }
 
     @Override
-    public Club create(Club club) {
-        // validamos el nombre
-        validarNombre(club.getNombre());
+    public Club update(Long id, ClubRequestDTO req) {
+        Club existente = findById(id);
 
-        // Validamos que el nombre no exista
-        if (clubRepo.existsByNombre(club.getNombre())) {
-            throw new RuntimeException("Ya existe un club con el nombre: " + club.getNombre());
+        String nombre = req.nombre().trim();
+        String cuit   = req.cuit().trim();
+        String email  = normalizarEmail(req.email());
+
+        if (clubRepository.existsByNombreIgnoreCaseAndIdNot(nombre, id)) {
+            throw new ConflictException("Ya existe otro club con el nombre: " + nombre);
+        }
+        if (clubRepository.existsByCuitAndIdNot(cuit, id)) {
+            throw new ConflictException("Ya existe otro club con el CUIT: " + cuit);
+        }
+        if (clubRepository.existsByEmailIgnoreCaseAndIdNot(email, id)) {
+            throw new ConflictException("Ya existe otro club con el email: " + email);
         }
 
-        // Validar CUIT
-        validarCuit(club.getCuit());
-
-        // Validamos que el CUIT no exista
-        if (clubRepo.existsByCuit(club.getCuit())) {
-            throw new RuntimeException("Ya existe un club con el CUIT: " + club.getCuit());
+        // Si este PUT desactiva el club, se aplican las mismas reglas que el DELETE
+        if (Boolean.FALSE.equals(req.activo()) && Boolean.TRUE.equals(existente.getActivo())) {
+            validarPuedeDesactivar(id);
         }
 
-        // Validar email
-        validarEmail(club.getEmail());
+        existente.setNombre(nombre);
+        existente.setCuit(cuit);
+        existente.setTelefono(req.telefono().trim());
+        existente.setEmail(email);
+        existente.setDireccion(req.direccion().trim());
+        if (req.activo() != null) existente.setActivo(req.activo());
 
-        // Validar que el email no exista
-        if (clubRepo.existsByEmail(club.getEmail())) {
-            throw new RuntimeException("Ya existe un club con el email: " + club.getEmail());
-        }
-
-        // Validar teléfono
-        validarTelefono(club.getTelefono());
-
-        // Validar dirección
-        validarDireccion(club.getDireccion());
-
-        // Si no se especifica fecha de creación, usar la actual
-        if (club.getFechCreacion() == null) {
-            club.setFechCreacion(LocalDate.now());
-        }
-
-        return clubRepo.save(club);
-    }
-
-    @Override
-    public Club update(Long id, Club clubActualizado) {
-        Club clubExiste = clubRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException("Club no encontrado: " + id));
-
-        // validamos el nombre
-        validarNombre(clubActualizado.getNombre());
-
-        // Validamos que el nombre no exista en otro club
-        if (clubRepo.existsByNombreAndIdNot(clubActualizado.getNombre(), id)) {
-            throw new RuntimeException("Ya existe otro club con el nombre: " + clubActualizado.getNombre());
-        }
-
-        // Validamos el CUIT
-        validarCuit(clubActualizado.getCuit());
-
-        // Validamos que el CUIT no exista en otro club
-        if (clubRepo.existsByCuitAndIdNot(clubActualizado.getCuit(), id)) {
-            throw new RuntimeException("Ya existe otro club con el CUIT: " + clubActualizado.getCuit());
-        }
-
-        // Validamos el email
-        validarEmail(clubActualizado.getEmail());
-
-        // Validamos que el email no exista en otro club
-        if (clubRepo.existsByEmailAndIdNot(clubActualizado.getEmail(), id)) {
-            throw new RuntimeException("Ya existe otro club con el email: " + clubActualizado.getEmail());
-        }
-
-        // Validamos que el teléfono exista
-        validarTelefono(clubActualizado.getTelefono());
-
-        // Validamos la dirección
-        validarDireccion(clubActualizado.getDireccion());
-
-        clubExiste.setNombre(clubActualizado.getNombre());
-        clubExiste.setCuit(clubActualizado.getCuit());
-        clubExiste.setTelefono(clubActualizado.getTelefono());
-        clubExiste.setEmail(clubActualizado.getEmail());
-        clubExiste.setDireccion(clubActualizado.getDireccion());
-        clubExiste.setActivo(clubActualizado.getActivo());
-
-        return clubRepo.save(clubExiste);
+        return clubRepository.save(existente);
     }
 
     @Override
     public void deleteLogical(Long id) {
-        Club club = clubRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException("Club no encontrado con ID: " + id));
-
-        // Verificamos que si tiene sucursales asociadas
-        if (clubRepo.hasSucursalesAsociadas(id)) {
-            throw new RuntimeException("No se puede desactivar el club porque tiene sucursales asociadas");
+        Club club = findById(id);
+        if (Boolean.TRUE.equals(club.getActivo())) {
+            validarPuedeDesactivar(id);
+            club.setActivo(false);
+            clubRepository.save(club);
         }
-
-        // Verificar si tiene usuarios asociados
-        if (clubRepo.hasUsuariosAsociados(id)) {
-            throw new RuntimeException("No se puede desactivar el club porque tiene usuarios asociados");
-        }
-
-        club.setActivo(false);
-        clubRepo.save(club);
     }
 
+    // ---------------- Búsquedas ----------------
+
     @Override
+    @Transactional(readOnly = true)
     public Club findById(Long id) {
-        return clubRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException("Club no encontrado con ID: " + id));
+        return clubRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Club no encontrado con ID: " + id));
     }
 
     @Override
-    public Club findByNombre(String nombre) {
-        return clubRepo.findByNombre(nombre)
-                .orElseThrow(() -> new RuntimeException("Club no encontrado con nombre: " + nombre));
-    }
-
-    @Override
-    public Club findByCuit(String cuit) {
-        return clubRepo.findByCuit(cuit)
-                .orElseThrow(() -> new RuntimeException("Club no encontrado con Cuit: " + cuit));
-    }
-
-    @Override
-    public Club findByEmail(String email) {
-        return clubRepo.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("Club no encontrado con Email: " + email));
-    }
-
-    @Override
-    public List<Club> findAll() {
-        return clubRepo.findAllByOrderByNombreAsc();
-    }
-
-    @Override
-    public List<Club> findActivos() {
-        return clubRepo.findByActivoTrueOrderByNombreAsc();
-    }
-
-    @Override
-    public List<Club> searchByNombre(String nombre) {
-        if (nombre == null || nombre.trim().isEmpty()) {
-            return findAll();
-        }
-        return clubRepo.findByNombreContainingIgnoreCase(nombre);
-    }
-
-    @Override
-    public List<Club> searchByDireccion(String direccion) {
-        if (direccion == null || direccion.trim().isEmpty()) {
-            return findAll();
-        }
-        return clubRepo.findByDireccionContainingIgnoreCase(direccion);
-    }
-
-    @Override
-    public List<Club> findByFechCreacionBetween(LocalDate fechaInicio, LocalDate fechaFin) {
-        if (fechaInicio == null || fechaFin == null) {
-            throw new RuntimeException("La fecha de inicio y fin son obligatorias");
+    @Transactional(readOnly = true)
+    public List<Club> search(ClubFiltro f) {
+        if (f.creadoDesde() != null && f.creadoHasta() != null && f.creadoDesde().isAfter(f.creadoHasta())) {
+            throw new BusinessRuleException("'creadoDesde' no puede ser posterior a 'creadoHasta'");
         }
 
-        if (fechaInicio.isAfter(fechaFin)) {
-            throw new RuntimeException("La fecha de inicio no puede ser después de la fecha de fin");
-        }
+        Specification<Club> spec = (root, query, cb) -> {
+            List<Predicate> p = new ArrayList<>();
+            if (f.activo() != null) {
+                p.add(cb.equal(root.get("activo"), f.activo()));
+            }
+            if (f.nombre() != null && !f.nombre().isBlank()) {
+                p.add(cb.like(cb.lower(root.get("nombre")), "%" + f.nombre().trim().toLowerCase() + "%"));
+            }
+            if (f.direccion() != null && !f.direccion().isBlank()) {
+                p.add(cb.like(cb.lower(root.get("direccion")), "%" + f.direccion().trim().toLowerCase() + "%"));
+            }
+            if (f.cuit() != null && !f.cuit().isBlank()) {
+                p.add(cb.equal(root.get("cuit"), f.cuit().trim()));
+            }
+            if (f.email() != null && !f.email().isBlank()) {
+                p.add(cb.equal(root.get("email"), normalizarEmail(f.email())));
+            }
+            if (f.creadoDesde() != null) {
+                p.add(cb.greaterThanOrEqualTo(root.<LocalDate>get("fechCreacion"), f.creadoDesde()));
+            }
+            if (f.creadoHasta() != null) {
+                p.add(cb.lessThanOrEqualTo(root.<LocalDate>get("fechCreacion"), f.creadoHasta()));
+            }
+            return cb.and(p.toArray(new Predicate[0]));
+        };
 
-        return clubRepo.findByFechCreacionBetween(fechaInicio, fechaFin);
+        return clubRepository.findAll(spec, Sort.by("nombre").ascending());
     }
+    
+    // ---------------- Estadísticas ----------------
 
     @Override
-    public List<Club> findActivosCreadosDespuesDe(LocalDate fecha) {
-        if (fecha == null) {
-            throw new RuntimeException("La fecha es obligatoria");
-        }
-        return clubRepo.findByActivoTrueAndFechCreacionAfter(fecha);
-    }
-
-    @Override
-    public List<Object[]> getClubesParaSelect() {
-        return clubRepo.findIdAndNombreByActivoTrue();
-    }
-
-    @Override
-    public List<Object[]> getClubesConCuitParaSelect() {
-        return clubRepo.findIdNombreCuitByActivoTrue();
-    }
-
-    @Override
+    @Transactional(readOnly = true)
     public EstadisticasClubDTO getEstadisticas() {
-        return EstadisticasClubDTO.builder()
-                .total(clubRepo.countTotalClubes())
-                .activos(clubRepo.countClubesActivos())
-                .inactivos(clubRepo.countClubesInactivos())
-                .clubesPorMesCreacion(clubRepo.countClubesByMesCreacion())
-                .build();
-    }
-
-    @Override
-    public boolean existsById(Long id) {
-        return clubRepo.existsById(id);
-    }
-
-    @Override
-    public boolean isActivo(Long id) {
-        Boolean activo = clubRepo.isClubActivo(id);
-        if (activo == null) {
-            throw new RuntimeException("Club no encontrado con ID: " + id);
-        }
-        return activo;
-    }
-
-    @Override
-    public boolean existsByEmail(String email) {
-        return clubRepo.existsByEmail(email);
-    }
-
-    @Override
-    public boolean existsByCuit(String cuit) {
-        return clubRepo.existsByCuit(cuit);
+        return new EstadisticasClubDTO(
+            clubRepository.countTotalClubes(),
+            clubRepository.countClubesActivos(),
+            clubRepository.countClubesInactivos(),
+            clubRepository.countClubesByMesCreacion().stream()
+                .map(r -> new ConteoMesDTO(
+                    ((Number) r[0]).intValue(),
+                    ((Number) r[1]).intValue(),
+                    ((Number) r[2]).longValue())
+                )
+            .toList()
+        );
     }
 }

@@ -1,6 +1,25 @@
 package com.clubdeportivo.services.encargadosucursal.impl;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.clubdeportivo.dtos.common.ConteoDTO;
+import com.clubdeportivo.dtos.common.ConteoMesDTO;
+import com.clubdeportivo.dtos.encargadosucursal.EncargadoSucursalCreateDTO;
+import com.clubdeportivo.dtos.encargadosucursal.EncargadoSucursalFiltro;
+import com.clubdeportivo.dtos.encargadosucursal.EncargadoSucursalUpdateDTO;
 import com.clubdeportivo.dtos.encargadosucursal.EstadisticasEncargadoSucursalDTO;
+import com.clubdeportivo.errors.BusinessRuleException;
+import com.clubdeportivo.errors.ConflictException;
+import com.clubdeportivo.errors.ResourceNotFoundException;
 import com.clubdeportivo.models.EncargadoSucursal;
 import com.clubdeportivo.models.Sucursal;
 import com.clubdeportivo.models.Usuario;
@@ -8,277 +27,188 @@ import com.clubdeportivo.repositories.IEncargadoSucursalRepository;
 import com.clubdeportivo.repositories.ISucursalRepository;
 import com.clubdeportivo.repositories.IUsuarioRepository;
 import com.clubdeportivo.services.encargadosucursal.IEncargadoSucursalService;
+
+import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
-import java.util.List;
-
-@Slf4j
-@Service
-@RequiredArgsConstructor
-@Transactional
+@Slf4j 
+@Service 
+@RequiredArgsConstructor 
+@Transactional 
 public class EncargadoSucursalServiceImpl implements IEncargadoSucursalService {
-    private final IEncargadoSucursalRepository encargadoSucursalRepository;
+
+    private static final ZoneId ZONA = ZoneId.of("America/Santiago");
+
+    private final IEncargadoSucursalRepository encargadoRepository;
     private final IUsuarioRepository usuarioRepository;
     private final ISucursalRepository sucursalRepository;
 
-    // validaciones privadas
-    private void validarTurno(String turno) {
-        if (turno == null || turno.trim().isEmpty()) {
-            throw new RuntimeException("El turno es obligatorio");
+    // ---------------- Helpers privados ----------------
+    private Usuario resolverUsuario(Long usuarioId) {
+        Usuario u = usuarioRepository.findById(usuarioId)
+                .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado con ID: " + usuarioId));
+        if (!Boolean.TRUE.equals(u.getIsActive())) {
+            throw new BusinessRuleException("No se puede asignar un usuario inactivo como encargado");
         }
-
-        String turnoLower = turno.toLowerCase();
-        if (!turnoLower.equals("diurno") &&
-                !turnoLower.equals("nocturno") &&
-                !turnoLower.equals("completo")) {
-            throw new RuntimeException("Turno no válido. Debe ser: diurno, nocturno o completo");
-        }
+        return u;
     }
 
-    private Usuario validarUsuario(Long usuarioId) {
-        if (usuarioId == null) {
-            throw new RuntimeException("La asignación debe tener un usuario (encargado) asociado");
+    private Sucursal resolverSucursal(Long sucursalId) {
+        Sucursal s = sucursalRepository.findById(sucursalId)
+                .orElseThrow(() -> new ResourceNotFoundException("Sucursal no encontrada con ID: " + sucursalId));
+        if (!Boolean.TRUE.equals(s.getActivo())) {
+            throw new BusinessRuleException("No se puede asignar un encargado a una sucursal inactiva");
         }
-
-        Usuario usuario = usuarioRepository.findById(usuarioId)
-                .orElseThrow(() -> new RuntimeException("Usuario no encontrado con ID: " + usuarioId));
-
-        if (!usuario.getIsActive()) {
-            throw new RuntimeException("No se puede asignar un usuario inactivo como encargado");
-        }
-
-        return usuario;
+        return s;
     }
 
-    private Sucursal validarSucursal(Long sucursalId) {
-        if (sucursalId == null) {
-            throw new RuntimeException("La asignación debe tener una sucursal asociada");
-        }
-
-        Sucursal sucursal = sucursalRepository.findById(sucursalId)
-                .orElseThrow(() -> new RuntimeException("Sucursal no encontrada con ID: " + sucursalId));
-
-        if (!sucursal.getActivo()) {
-            throw new RuntimeException("No se puede asignar un encargado a una sucursal inactiva");
-        }
-
-        return sucursal;
+    private String normalizarTurno(String turno) {
+        return turno.trim().toLowerCase();
     }
 
-    private void validarAsignacionUnica(Long usuarioId, Long sucursalId, String turno, EncargadoSucursal.EncargadoSucursalId idExcluir) {
-        Long excluirSucursal = idExcluir != null ? idExcluir.getIdSucursal() : -1L;
+    /** Una sucursal solo tiene un encargado activo por turno. idExcluir = null cuando es nuevo (-1L, no null). */
+    private void validarTurnoLibre(Long sucursalId, String turno, EncargadoSucursal.EncargadoSucursalId idExcluir) {
+        Long excluirSucursal  = idExcluir != null ? idExcluir.getIdSucursal()  : -1L;
         Long excluirEncargado = idExcluir != null ? idExcluir.getIdEncargado() : -1L;
 
-        if (Boolean.TRUE.equals(encargadoSucursalRepository.existsUsuarioAsignadoSucursalTurno(
-                usuarioId, sucursalId, turno, excluirSucursal, excluirEncargado))) {
-            throw new RuntimeException("El usuario ya está asignado como encargado de esta sucursal en el turno " + turno);
-        }
-
-        if (Boolean.TRUE.equals(encargadoSucursalRepository.existsSucursalConEncargadoTurno(
+        if (Boolean.TRUE.equals(encargadoRepository.existsSucursalConEncargadoTurno(
                 sucursalId, turno, excluirSucursal, excluirEncargado))) {
-            throw new RuntimeException("La sucursal ya tiene un encargado activo para el turno " + turno);
+            throw new ConflictException("La sucursal ya tiene un encargado activo para el turno " + turno);
         }
     }
 
-    // crud logico
+    // ---------------- CRUD ----------------
     @Override
-    public EncargadoSucursal create(EncargadoSucursal encargadoSucursal) {
-        validarTurno(encargadoSucursal.getTurno());
+    public EncargadoSucursal create(EncargadoSucursalCreateDTO req) {
+        String turno = normalizarTurno(req.turno());
+        Usuario usuario = resolverUsuario(req.usuarioId());
+        Sucursal sucursal = resolverSucursal(req.sucursalId());
+        LocalDate fecha = req.fechAsignacion() != null ? req.fechAsignacion() : LocalDate.now(ZONA);
 
-        Long usuarioId = encargadoSucursal.getUser() != null ? encargadoSucursal.getUser().getId() : null;
-        Usuario usuario = validarUsuario(usuarioId);
+        var id = new EncargadoSucursal.EncargadoSucursalId(sucursal.getId(), usuario.getId());
+        Optional<EncargadoSucursal> previa = encargadoRepository.findById(id);
 
-        Long sucursalId = encargadoSucursal.getSucursal() != null ? encargadoSucursal.getSucursal().getId() : null;
-        Sucursal sucursal = validarSucursal(sucursalId);
-
-        // Si ya existe esa clave compuesta, no se puede crear otra
-        EncargadoSucursal.EncargadoSucursalId id =
-                new EncargadoSucursal.EncargadoSucursalId(sucursalId, usuarioId);
-        if (encargadoSucursalRepository.existsById(id)) {
-            throw new RuntimeException("Ya existe una asignación de este usuario a esta sucursal");
+        if (previa.isPresent() && Boolean.TRUE.equals(previa.get().getActivo())) {
+            throw new ConflictException("Este usuario ya es encargado activo de esta sucursal");
         }
 
-        validarAsignacionUnica(usuarioId, sucursalId, encargadoSucursal.getTurno(), null);
+        validarTurnoLibre(sucursal.getId(), turno, previa.isPresent() ? id : null);
 
-        if (encargadoSucursal.getFechAsignacion() == null) {
-            encargadoSucursal.setFechAsignacion(LocalDate.now());
-        }
+        // Si existía una asignación inactiva, se reactiva (la PK impide crear otra fila)
+        EncargadoSucursal asignacion = previa.orElseGet(() -> EncargadoSucursal.builder()
+            .id(id)
+            .user(usuario)
+            .sucursal(sucursal)
+        .build());
 
-        encargadoSucursal.setId(id);
-        encargadoSucursal.setUser(usuario);
-        encargadoSucursal.setSucursal(sucursal);
+        asignacion.setTurno(turno);
+        asignacion.setFechAsignacion(fecha);
+        asignacion.setActivo(true);
 
-        return encargadoSucursalRepository.save(encargadoSucursal);
+        return encargadoRepository.save(asignacion);
     }
 
     @Override
-    public EncargadoSucursal update(EncargadoSucursal.EncargadoSucursalId id, EncargadoSucursal encargadoActualizado) {
-        EncargadoSucursal existente = encargadoSucursalRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException(
-                        "Asignación no encontrada con sucursal: " + id.getIdSucursal()
-                                + " y encargado: " + id.getIdEncargado()));
-
-        validarTurno(encargadoActualizado.getTurno());
-
-        // Si queda activa, validar que no choque con otras asignaciones activas
-        boolean quedaActivo = encargadoActualizado.getActivo() != null
-                ? encargadoActualizado.getActivo()
-                : existente.getActivo();
+    public EncargadoSucursal update(EncargadoSucursal.EncargadoSucursalId id, EncargadoSucursalUpdateDTO req) {
+        EncargadoSucursal existente = findById(id);
+        String turno = normalizarTurno(req.turno());
+        boolean quedaActivo = req.activo() != null ? req.activo() : existente.getActivo();
 
         if (quedaActivo) {
-            validarAsignacionUnica(id.getIdEncargado(), id.getIdSucursal(),
-                    encargadoActualizado.getTurno(), id);
+            // Si se está reactivando, usuario y sucursal deben seguir activos
+            if (!Boolean.TRUE.equals(existente.getActivo())) {
+                resolverUsuario(id.getIdEncargado());
+                resolverSucursal(id.getIdSucursal());
+            }
+            validarTurnoLibre(id.getIdSucursal(), turno, id);
         }
 
-        existente.setTurno(encargadoActualizado.getTurno());
+        existente.setTurno(turno);
+        if (req.fechAsignacion() != null) existente.setFechAsignacion(req.fechAsignacion());
+        existente.setActivo(quedaActivo);
 
-        if (encargadoActualizado.getFechAsignacion() != null) {
-            existente.setFechAsignacion(encargadoActualizado.getFechAsignacion());
-        }
-        if (encargadoActualizado.getActivo() != null) {
-            existente.setActivo(encargadoActualizado.getActivo());
-        }
-
-        return encargadoSucursalRepository.save(existente);
+        return encargadoRepository.save(existente);
     }
-
 
     @Override
     public void deleteLogical(EncargadoSucursal.EncargadoSucursalId id) {
-        EncargadoSucursal e = encargadoSucursalRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Asignación no encontrada"));
-        e.setActivo(false);
-        encargadoSucursalRepository.save(e);
-    }
-
-    @Override
-    public EncargadoSucursal findById(EncargadoSucursal.EncargadoSucursalId id) {
-        return encargadoSucursalRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Asignación no encontrada"));
-    }
-
-    @Override
-    public EncargadoSucursal findByIdWithUsuarioAndSucursal(EncargadoSucursal.EncargadoSucursalId id) {
-        return encargadoSucursalRepository
-                .findByIdWithUsuarioAndSucursal(id.getIdSucursal(), id.getIdEncargado())
-                .orElseThrow(() -> new RuntimeException("Asignación no encontrada"));
-    }
-
-    @Override
-    public EncargadoSucursal findByIdWithAllRelations(EncargadoSucursal.EncargadoSucursalId id) {
-        return encargadoSucursalRepository
-                .findByIdWithAllRelations(id.getIdSucursal(), id.getIdEncargado())
-                .orElseThrow(() -> new RuntimeException("Asignación no encontrada"));
-    }
-
-    @Override
-    public List<EncargadoSucursal> findAll() {
-        return encargadoSucursalRepository.findAllByOrderByFechAsignacionDesc();
-    }
-
-    @Override
-    public List<EncargadoSucursal> findAllWithUsuarioAndSucursal() {
-        return encargadoSucursalRepository.findAllWithUsuarioAndSucursal();
-    }
-
-    @Override
-    public List<EncargadoSucursal> findActivos() {
-        return encargadoSucursalRepository.findByActivoTrueOrderByFechAsignacionDesc();
-    }
-
-    @Override
-    public List<EncargadoSucursal> findActivosWithUsuarioAndSucursal() {
-        return encargadoSucursalRepository.findAllActivosWithUsuarioAndSucursal();
-    }
-
-    @Override
-    public List<EncargadoSucursal> findBySucursal(Long sucursalId) {
-        return encargadoSucursalRepository.findBySucursalIdOrderByFechAsignacionDesc(sucursalId);
-    }
-
-    @Override
-    public List<EncargadoSucursal> findActivosBySucursal(Long sucursalId) {
-        return encargadoSucursalRepository.findActivosBySucursalId(sucursalId);
-    }
-
-    @Override
-    public List<EncargadoSucursal> findByUsuario(Long usuarioId) {
-        return encargadoSucursalRepository.findByUsuarioIdOrderByFechAsignacionDesc(usuarioId);
-    }
-
-    @Override
-    public List<EncargadoSucursal> findActivosByUsuario(Long usuarioId) {
-        return encargadoSucursalRepository.findActivosByUsuarioId(usuarioId);
-    }
-
-    @Override
-    public List<EncargadoSucursal> findByTurno(String turno) {
-        return encargadoSucursalRepository.findByTurno(turno);
-    }
-
-    @Override
-    public List<EncargadoSucursal> findBySucursalAndTurno(Long sucursalId, String turno) {
-        return encargadoSucursalRepository.findBySucursalIdAndTurno(sucursalId, turno);
-    }
-
-    @Override
-    public List<EncargadoSucursal> findActivosBySucursalAndTurno(Long sucursalId, String turno) {
-        return encargadoSucursalRepository.findActivosBySucursalIdAndTurno(sucursalId, turno);
-    }
-
-    @Override
-    public List<EncargadoSucursal> findByClub(Long clubId) {
-        return encargadoSucursalRepository.findByClubId(clubId);
-    }
-
-    @Override
-    public List<EncargadoSucursal> findActivosByClub(Long clubId) {
-        return encargadoSucursalRepository.findActivosByClubId(clubId);
-    }
-
-    // ============================================================
-    // VALIDACIONES
-    // ============================================================
-
-    @Override
-    public boolean existsById(EncargadoSucursal.EncargadoSucursalId id) {
-        return encargadoSucursalRepository.existsById(id);
-    }
-
-    @Override
-    public boolean isActivo(EncargadoSucursal.EncargadoSucursalId id) {
-        Boolean activo = encargadoSucursalRepository.isRegistroActivo(id.getIdSucursal(), id.getIdEncargado());
-        if (activo == null) {
-            throw new RuntimeException("Asignación no encontrada");
+        EncargadoSucursal e = findById(id);
+        if (Boolean.TRUE.equals(e.getActivo())) {
+            e.setActivo(false);
+            encargadoRepository.save(e);
         }
-        return activo;
+    }
+
+    // ---------------- Búsquedas ----------------
+    @Override
+    @Transactional(readOnly = true)
+    public EncargadoSucursal findById(EncargadoSucursal.EncargadoSucursalId id) {
+        return encargadoRepository.findByIdWithUsuarioAndSucursal(id.getIdSucursal(), id.getIdEncargado())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Asignación no encontrada (sucursal " + id.getIdSucursal()
+                                + ", usuario " + id.getIdEncargado() + ")"));
     }
 
     @Override
-    public boolean existsUsuarioAsignadoSucursalTurno(Long usuarioId, Long sucursalId, String turno) {
-        return encargadoSucursalRepository.existsUsuarioAsignadoSucursalTurno(usuarioId, sucursalId, turno, -1L, -1L);
+    @Transactional(readOnly = true)
+    public List<EncargadoSucursal> search(EncargadoSucursalFiltro f) {
+        Specification<EncargadoSucursal> spec = (root, query, cb) -> {
+            // Trae usuario y sucursal en la misma consulta (evita N+1), salvo en consultas de conteo
+            if (query.getResultType() != Long.class && query.getResultType() != long.class) {
+                root.fetch("user", JoinType.LEFT);
+                root.fetch("sucursal", JoinType.LEFT);
+            }
+
+            List<Predicate> p = new ArrayList<>();
+            if (f.sucursalId() != null) {
+                p.add(cb.equal(root.get("id").get("idSucursal"), f.sucursalId()));
+            }
+            if (f.usuarioId() != null) {
+                p.add(cb.equal(root.get("id").get("idEncargado"), f.usuarioId()));
+            }
+            if (f.clubId() != null) {
+                p.add(cb.equal(root.get("sucursal").get("club").get("id"), f.clubId()));
+            }
+            if (f.turno() != null && !f.turno().isBlank()) {
+                p.add(cb.equal(root.get("turno"), normalizarTurno(f.turno())));
+            }
+            if (f.activo() != null) {
+                p.add(cb.equal(root.get("activo"), f.activo()));
+            }
+            return cb.and(p.toArray(new Predicate[0]));
+        };
+
+        return encargadoRepository.findAll(spec, Sort.by("fechAsignacion").descending());
     }
-
-    // ============================================================
-    // ESTADÍSTICAS
-    // ============================================================
-
+    
+    // ---------------- Estadísticas ----------------
     @Override
+    @Transactional(readOnly = true)
     public EstadisticasEncargadoSucursalDTO getEstadisticas() {
-        return EstadisticasEncargadoSucursalDTO.builder()
-                .total(encargadoSucursalRepository.count())
-                .activos(encargadoSucursalRepository.countRegistrosActivos())
-                .inactivos(encargadoSucursalRepository.countRegistrosInactivos())
-                .asignacionesPorTurno(encargadoSucursalRepository.countRegistrosByTurno())
-                .asignacionesActivasPorTurno(encargadoSucursalRepository.countRegistrosActivosByTurno())
-                .asignacionesPorSucursal(encargadoSucursalRepository.countRegistrosBySucursal())
-                .asignacionesActivasPorSucursal(encargadoSucursalRepository.countRegistrosActivosBySucursal())
-                .asignacionesPorUsuario(encargadoSucursalRepository.countRegistrosByUsuario())
-                .asignacionesPorMes(encargadoSucursalRepository.countRegistrosByMes())
-                .build();
+        return new EstadisticasEncargadoSucursalDTO(
+            encargadoRepository.count(),
+            encargadoRepository.countRegistrosActivos(),
+            encargadoRepository.countRegistrosInactivos(),
+            toConteos(encargadoRepository.countRegistrosByTurno()),
+            toConteos(encargadoRepository.countRegistrosActivosByTurno()),
+            toConteos(encargadoRepository.countRegistrosBySucursal()),
+            toConteos(encargadoRepository.countRegistrosActivosBySucursal()),
+            toConteos(encargadoRepository.countRegistrosByUsuario()),
+            encargadoRepository.countRegistrosByMes().stream()
+                .map(r -> new ConteoMesDTO(
+                    ((Number) r[0]).intValue(),
+                    ((Number) r[1]).intValue(),
+                    ((Number) r[2]).longValue())
+                )
+            .toList()
+        );
+    }
+
+    private List<ConteoDTO> toConteos(List<Object[]> filas) {
+        return filas.stream()
+            .map(r -> new ConteoDTO(String.valueOf(r[0]), ((Number) r[1]).longValue()))
+        .toList();
     }
 }

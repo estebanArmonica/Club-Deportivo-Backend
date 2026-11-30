@@ -2,6 +2,7 @@ package com.clubdeportivo.repositories;
 
 import com.clubdeportivo.models.Clase;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -12,7 +13,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface IClaseRepository extends JpaRepository<Clase, Long> {
+public interface IClaseRepository extends JpaRepository<Clase, Long>, JpaSpecificationExecutor<Clase>  {
     // ============================================================
     // BÚSQUEDAS BÁSICAS
     // ============================================================
@@ -392,12 +393,12 @@ public interface IClaseRepository extends JpaRepository<Clase, Long> {
      * Verificar si existe una clase en el mismo horario para un grupo
      */
     @Query("SELECT CASE WHEN COUNT(c) > 0 THEN true ELSE false END " +
-            "FROM Clase c " +
-            "WHERE c.grupo.id = :grupoId " +
-            "AND c.fechClase = :fecha " +
-            "AND c.activo = true " +
-            "AND ((c.horaInicio < :horaFin AND c.horaFin > :horaInicio)) " +
-            "AND c.id != :id")
+           "FROM Clase c " +
+           "WHERE c.grupo.id = :grupoId " +
+           "AND c.fechClase = :fecha " +
+           "AND c.activo = true " +
+           "AND c.horaInicio < :horaFin AND c.horaFin > :horaInicio " +
+           "AND c.id <> :id")
     Boolean existsClaseEnHorario(@Param("grupoId") Long grupoId,
                                  @Param("fecha") LocalDate fecha,
                                  @Param("horaInicio") LocalTime horaInicio,

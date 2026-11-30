@@ -2,6 +2,7 @@ package com.clubdeportivo.repositories;
 
 import com.clubdeportivo.models.Equipo;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -11,7 +12,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface IEquipoRepository extends JpaRepository<Equipo, Long> {
+public interface IEquipoRepository extends JpaRepository<Equipo, Long>, JpaSpecificationExecutor<Equipo> {
     // ============================================================
     // BÚSQUEDAS BÁSICAS
     // ============================================================
@@ -39,15 +40,8 @@ public interface IEquipoRepository extends JpaRepository<Equipo, Long> {
     /**
      * Verificar si existe un equipo por nombre
      */
-    Boolean existsByNombre(String nombre);
-
-    /**
-     * Verificar si existe un equipo por nombre (ignorando un ID específico)
-     */
-    @Query("SELECT CASE WHEN COUNT(e) > 0 THEN true ELSE false END " +
-            "FROM Equipo e " +
-            "WHERE e.nombre = :nombre AND e.id != :id")
-    Boolean existsByNombreAndIdNot(@Param("nombre") String nombre, @Param("id") Long id);
+    Boolean existsByNombreIgnoreCaseAndGrupoId(String nombre, Long grupoId);
+    Boolean existsByNombreIgnoreCaseAndGrupoIdAndIdNot(String nombre, Long grupoId, Long id);
 
     // ============================================================
     // BÚSQUEDAS POR FECHA DE CREACIÓN
@@ -363,19 +357,17 @@ public interface IEquipoRepository extends JpaRepository<Equipo, Long> {
      * Verificar si un equipo tiene un capitán (usuario) asignado
      */
     @Query("SELECT CASE WHEN e.user IS NOT NULL THEN true ELSE false END " +
-            "FROM Equipo e WHERE e.id = :id")
+        "FROM Equipo e WHERE e.id = :id")
     Boolean hasCapitanAsignado(@Param("id") Long id);
 
     /**
      * Verificar si un usuario ya es capitán de un equipo activo en el mismo grupo
      */
     @Query("SELECT CASE WHEN COUNT(e) > 0 THEN true ELSE false END " +
-            "FROM Equipo e " +
-            "WHERE e.user.id = :usuarioId " +
-            "AND e.grupo.id = :grupoId " +
-            "AND e.activo = true " +
-            "AND e.id != :id")
-    Boolean existsUsuarioCapitanEnGrupo(@Param("usuarioId") Long usuarioId,
-                                        @Param("grupoId") Long grupoId,
-                                        @Param("id") Long id);
+        "FROM Equipo e " +
+        "WHERE e.user.id = :usuarioId " +
+        "AND e.grupo.id = :grupoId " +
+        "AND e.activo = true " +
+        "AND e.id <> :id")
+    Boolean existsUsuarioCapitanEnGrupo(@Param("usuarioId") Long usuarioId, @Param("grupoId") Long grupoId, @Param("id") Long id);
 }

@@ -2,16 +2,18 @@ package com.clubdeportivo.repositories;
 
 import com.clubdeportivo.models.Inscripcion;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface IInscripcionRepository extends JpaRepository<Inscripcion, Long> {
+public interface IInscripcionRepository extends JpaRepository<Inscripcion, Long>, JpaSpecificationExecutor<Inscripcion> {
     // ============================================================
     // BÚSQUEDAS BÁSICAS
     // ============================================================
@@ -22,7 +24,7 @@ public interface IInscripcionRepository extends JpaRepository<Inscripcion, Long>
     List<Inscripcion> findByEstado(String estado);
 
     /** Busca fechas por vencer */
-    List<Inscripcion> findByFechFin(LocalDate fecha);
+    List<Inscripcion> findByFechFinAndEstado(LocalDate fechFin, String estado);
 
     /**
      * Buscar inscripciones por estado (case insensitive)
@@ -326,7 +328,7 @@ public interface IInscripcionRepository extends JpaRepository<Inscripcion, Long>
     /**
      * Contar inscripciones por alumno
      */
-    @Query("SELECT CONCAT(i.alumno.nombre, ' ', i.alumno.apellido), COUNT(i) FROM Inscripcion i GROUP BY i.alumno.id, i.alumno.nombre, i.alumno.apellido")
+    @Query("SELECT i.alumno.rut, COUNT(i) FROM Inscripcion i GROUP BY i.alumno.id, i.alumno.rut")
     List<Object[]> countInscripcionesByAlumno();
 
     /**
@@ -360,13 +362,12 @@ public interface IInscripcionRepository extends JpaRepository<Inscripcion, Long>
     /**
      * Verificar si un alumno está inscrito en un grupo
      */
-    @Query("SELECT CASE WHEN COUNT(i) > 0 THEN true ELSE false END " +
-            "FROM Inscripcion i " +
-            "WHERE i.alumno.id = :alumnoId " +
-            "AND i.grupo.id = :grupoId " +
-            "AND i.estado = 'activa'")
-    Boolean isAlumnoInscritoEnGrupo(@Param("alumnoId") Long alumnoId,
-                                    @Param("grupoId") Long grupoId);
+    boolean existsByAlumnoIdAndGrupoIdAndEstadoIn(Long alumnoId, Long grupoId, Collection<String> estados);
+    boolean existsByAlumnoIdAndGrupoIdAndEstadoInAndIdNot(Long alumnoId, Long grupoId, Collection<String> estados, Long id);
+
+    @Query("SELECT CASE WHEN COUNT(p) > 0 THEN true ELSE false END FROM Pago p WHERE p.inscripcion.id = :id")
+    Boolean hasPagosAsociados(@Param("id") Long id);
+
 
     /**
      * Verificar si un grupo tiene inscripciones activas
@@ -420,6 +421,5 @@ public interface IInscripcionRepository extends JpaRepository<Inscripcion, Long>
     /**
       * buscamos la inscripcion y el pago dle alumno
      */
-    @Query("SELECT i FROM Inscripcion i WHERE i.alumno.id = :alumnoId AND i.estado = 'ACTIVA'")
-    Optional<Inscripcion> findInscripcionActivaByAlumnoId(@Param("alumnoId") Long alumnoId);
+    Optional<Inscripcion> findFirstByAlumnoIdAndEstadoIgnoreCaseOrderByFechInscripcionDesc(Long alumnoId, String estado);
 }

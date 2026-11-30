@@ -2,6 +2,7 @@ package com.clubdeportivo.repositories;
 
 import com.clubdeportivo.models.Deporte;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -10,7 +11,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface IDeporteRepository extends JpaRepository<Deporte, Long> {
+public interface IDeporteRepository extends JpaRepository<Deporte, Long>, JpaSpecificationExecutor<Deporte> {
     /*
      * Esté repositorio tiene el fin de crear la logica de negocio en Deporte
      * tiene el CRUD Básico y funcionalidades técnicas
@@ -22,16 +23,17 @@ public interface IDeporteRepository extends JpaRepository<Deporte, Long> {
      * ===========================================================================
     */
     Optional<Deporte> findByNombre(String nombre);
+    
     List<Deporte> findByNombreContainingIgnoreCase(String nombre);
     List<Deporte> findByActivoTrue();
     List<Deporte> findByActivoFalse();
-    Boolean existsByNombre(String nombre);
 
+    Boolean existsByNombreIgnoreCase(String nombre);
+    Boolean existsByNombreIgnoreCaseAndIdNot(String nombre, Long id);
 
-    @Query("SELECT CASE WHEN COUNT(d) > 0 THEN true ELSE false END " +
-            "FROM Deporte d " +
-            "WHERE d.nombre = :nombre AND d.id != :id")
-    Boolean existsByNombreAndIdNot(@Param("nombre") String nombre, @Param("id") Long id);
+    @Query("SELECT CASE WHEN COUNT(c) > 0 THEN true ELSE false END " +
+           "FROM Categoria c WHERE c.deporte.id = :deporteId AND c.activo = true")
+    Boolean hasCategoriasActivas(@Param("deporteId") Long deporteId);
 
     /*
      * ===========================================================================

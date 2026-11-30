@@ -2,6 +2,7 @@ package com.clubdeportivo.repositories;
 
 import com.clubdeportivo.models.Grupo;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -12,7 +13,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface IGrupoRepository extends JpaRepository<Grupo, Long> {
+public interface IGrupoRepository extends JpaRepository<Grupo, Long>, JpaSpecificationExecutor<Grupo> {
     /*
     *  Esté es un repositorio en el cual está loa logica de negocio par5a grupo
     * con sus relaciones
@@ -43,15 +44,8 @@ public interface IGrupoRepository extends JpaRepository<Grupo, Long> {
     /**
      * Verificar si existe un grupo por nombre
      */
-    Boolean existsByNombre(String nombre);
-
-    /**
-      * Verificar si existe un grupo por nombre (ignorando un ID específico)
-     */
-    @Query("SELECT CASE WHEN COUNT(g) > 0 THEN true ELSE false END " +
-            "FROM Grupo g " +
-            "WHERE g.nombre = :nombre AND g.id != :id")
-    Boolean existsByNombreAndIdNot(@Param("nombre") String nombre, @Param("id") Long id);
+    Boolean existsByNombreIgnoreCaseAndSucursalId(String nombre, Long sucursalId);
+    Boolean existsByNombreIgnoreCaseAndSucursalIdAndIdNot(String nombre, Long sucursalId, Long id);
 
     /*
      * ===============================================================================================================
@@ -167,10 +161,17 @@ public interface IGrupoRepository extends JpaRepository<Grupo, Long> {
     /**
      * Buscar grupos que se superpongan con un horario dado
      */
-    @Query("SELECT g FROM Grupo g WHERE g.activo = true " +
-            "AND ((g.horaInicio <= :horaFin AND g.horaFin >= :horaInicio))")
-    List<Grupo> findGruposQueSeSuperpongan(@Param("horaInicio") LocalTime horaInicio,
-                                           @Param("horaFin") LocalTime horaFin);
+    @Query("SELECT CASE WHEN COUNT(g) > 0 THEN true ELSE false END " +
+           "FROM Grupo g " +
+           "WHERE g.sucursal.id = :sucursalId AND g.cate.id = :categoriaId " +
+           "AND g.activo = true " +
+           "AND g.horaInicio < :horaFin AND g.horaFin > :horaInicio " +
+           "AND g.id <> :id")
+    Boolean existsGrupoEnHorario(@Param("sucursalId") Long sucursalId,
+                                 @Param("categoriaId") Long categoriaId,
+                                 @Param("horaInicio") LocalTime horaInicio,
+                                 @Param("horaFin") LocalTime horaFin,
+                                 @Param("id") Long id);
 
     /*
      * ===============================================================================================================
@@ -333,8 +334,8 @@ public interface IGrupoRepository extends JpaRepository<Grupo, Long> {
     /**
      * Calcular el precio promedio de los grupos activos
      */
-    @Query("SELECT AVG(g.precioPorClase) FROM Grupo g WHERE g.activo = true")
-    BigDecimal avgPrecioGruposActivos();
+    @Query("SELECT COALESCE(AVG(g.precioPorClase), 0.0) FROM Grupo g WHERE g.activo = true")
+    Double avgPrecioGruposActivos();
 
     /**
      * Encontrar el grupo más caro
@@ -345,8 +346,8 @@ public interface IGrupoRepository extends JpaRepository<Grupo, Long> {
     /**
      * Encontrar la capacidad total de todos los grupos activos
      */
-    @Query("SELECT SUM(g.capacidadMax) FROM Grupo g WHERE g.activo = true")
-    Integer sumCapacidadTotalGruposActivos();
+    @Query("SELECT COALESCE(SUM(g.capacidadMax), 0L) FROM Grupo g WHERE g.activo = true")
+    Long sumCapacidadTotalGruposActivos();
 
     /*
       * ===============================================================================================================
@@ -387,34 +388,14 @@ public interface IGrupoRepository extends JpaRepository<Grupo, Long> {
     /**
      * Verificar si un grupo tiene clases asociadas
      */
-    @Query("SELECT CASE WHEN COUNT(c) > 0 THEN true ELSE false END " +
-            "FROM Clase c WHERE c.grupo.id = :grupoId")
-    Boolean hasClasesAsociadas(@Param("grupoId") Long grupoId);
+    @Query("SELECT COUNT(i) FROM Inscripcion i WHERE i.grupo.id = :grupoId AND i.estado = 'activa'")
+    Long countInscripcionesActivas(@Param("grupoId") Long grupoId);
 
     /**
      * Verificar si un grupo tiene inscripciones asociadas
      */
-    @Query("SELECT CASE WHEN COUNT(i) > 0 THEN true ELSE false END " +
-            "FROM Inscripcion i WHERE i.grupo.id = :grupoId")
-    Boolean hasInscripcionesAsociadas(@Param("grupoId") Long grupoId);
-
-    /**
-     * Verificar cupos disponibles en un grupo
-     */
-    @Query("SELECT g.capacidadMax - COUNT(i) " +
-            "FROM Grupo g " +
-            "LEFT JOIN Inscripcion i ON i.grupo.id = g.id AND i.estado = 'activa' " +
-            "WHERE g.id = :grupoId " +
-            "GROUP BY g.capacidadMax")
-    Integer getCuposDisponibles(@Param("grupoId") Long grupoId);
-
-    /**
-     * Verificar si un grupo tiene cupos disponibles
-     */
-    @Query("SELECT (g.capacidadMax - COUNT(i)) > 0 " +
-            "FROM Grupo g " +
-            "LEFT JOIN Inscripcion i ON i.grupo.id = g.id AND i.estado = 'activa' " +
-            "WHERE g.id = :grupoId " +
-            "GROUP BY g.capacidadMax")
-    Boolean hasCuposDisponibles(@Param("grupoId") Long grupoId);
+    @Query("SELECT CASE WHEN COUNT(c) > 0 THEN true ELSE false END " +
+           "FROM Clase c WHERE c.grupo.id = :grupoId AND c.activo = true " +
+           "AND c.estado IN ('programada', 'en_curso')")
+    Boolean hasClasesPendientes(@Param("grupoId") Long grupoId);
 }

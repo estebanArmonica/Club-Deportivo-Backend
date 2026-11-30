@@ -1,395 +1,299 @@
 package com.clubdeportivo.services.inscripcion.impl;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.clubdeportivo.dtos.common.ConteoDTO;
+import com.clubdeportivo.dtos.common.ConteoMesDTO;
 import com.clubdeportivo.dtos.inscripcion.EstadisticasInscripcionDTO;
+import com.clubdeportivo.dtos.inscripcion.InscripcionCreateDTO;
+import com.clubdeportivo.dtos.inscripcion.InscripcionFiltro;
+import com.clubdeportivo.dtos.inscripcion.InscripcionUpdateDTO;
+import com.clubdeportivo.errors.BusinessRuleException;
+import com.clubdeportivo.errors.ConflictException;
+import com.clubdeportivo.errors.ResourceNotFoundException;
 import com.clubdeportivo.models.Alumno;
+import com.clubdeportivo.models.Apoderado;
 import com.clubdeportivo.models.Grupo;
 import com.clubdeportivo.models.Inscripcion;
 import com.clubdeportivo.repositories.IAlumnoRepository;
 import com.clubdeportivo.repositories.IGrupoRepository;
 import com.clubdeportivo.repositories.IInscripcionRepository;
 import com.clubdeportivo.services.inscripcion.IInscripcionService;
+
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
-import java.util.List;
-
-@Slf4j
-@Service
-@Transactional
-@RequiredArgsConstructor
+@Slf4j 
+@Service 
+@Transactional 
+@RequiredArgsConstructor 
 public class InscripcionServiceImpl implements IInscripcionService {
+    private static final ZoneId ZONA = ZoneId.of("America/Santiago");
+
+    private static final String ACTIVA     = "activa";
+    private static final String INACTIVA   = "inactiva";
+    private static final String SUSPENDIDA = "suspendida";
+    private static final String FINALIZADA = "finalizada";
+
+    /** Una inscripción "vigente" ocupa el par alumno-grupo: no se puede duplicar. */
+    private static final List<String> VIGENTES = List.of(ACTIVA, SUSPENDIDA);
+
+    /** Transiciones permitidas. finalizada es un estado final. */
+    private static final Map<String, Set<String>> TRANSICIONES = Map.of(
+        ACTIVA,     Set.of(SUSPENDIDA, INACTIVA, FINALIZADA),
+        SUSPENDIDA, Set.of(ACTIVA, INACTIVA, FINALIZADA),
+        INACTIVA,   Set.of(ACTIVA, FINALIZADA),
+        FINALIZADA, Set.of()
+    );
+
     private final IInscripcionRepository inscripcionRepository;
     private final IAlumnoRepository alumnoRepository;
     private final IGrupoRepository grupoRepository;
 
-    /**
-     * Validaciones privadas
-     */
-    private void validarEstado(String estado) {
-        if (estado == null || estado.trim().isEmpty()) {
-            throw new RuntimeException("El estado es obligatorio");
-        }
-
-        String estadoLower = estado.toLowerCase();
-        if (!estadoLower.equals("activa") &&
-                !estadoLower.equals("inactiva") &&
-                !estadoLower.equals("suspendida") &&
-                !estadoLower.equals("finalizada")) {
-            throw new RuntimeException("Estado no válido. Debe ser: activa, inactiva, suspendida o finalizada");
+    // ---------------- Helpers privados ----------------
+    private void validarFechas(LocalDate inicio, LocalDate fin) {
+        if (fin.isBefore(inicio)) {
+            throw new BusinessRuleException("La fecha de fin no puede ser anterior a la fecha de inicio");
         }
     }
 
-    private void validarMetodoPago(String metodoPago) {
-        if (metodoPago == null || metodoPago.trim().isEmpty()) {
-            throw new RuntimeException("El método de pago es obligatorio");
+    private Alumno resolverAlumno(Long id) {
+        Alumno a = alumnoRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Alumno no encontrado con ID: " + id));
+        if (!Boolean.TRUE.equals(a.getActivo())) {
+            throw new BusinessRuleException("No se puede inscribir a un alumno inactivo");
+        }
+        return a;
+    }
+
+    private Grupo resolverGrupo(Long id) {
+        Grupo g = grupoRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Grupo no encontrado con ID: " + id));
+        if (!Boolean.TRUE.equals(g.getActivo())) {
+            throw new BusinessRuleException("No se puede inscribir en un grupo inactivo");
+        }
+        return g;
+    }
+
+    private void validarCupos(Grupo grupo) {
+        long inscritos = grupoRepository.countInscripcionesActivas(grupo.getId());
+        if (inscritos >= grupo.getCapacidadMax()) {
+            throw new ConflictException("El grupo no tiene cupos disponibles");
         }
     }
 
-    private void validarFechas(LocalDate fechInicio, LocalDate fechFin) {
-        if (fechInicio == null || fechFin == null) {
-            throw new RuntimeException("Las fechas de inicio y fin son obligatorias");
-        }
-
-        if (fechInicio.isAfter(fechFin)) {
-            throw new RuntimeException("La fecha de inicio no puede ser después de la fecha de fin");
-        }
-    }
-
-    private Alumno validarAlumno(Long alumnoId) {
-        if (alumnoId == null) {
-            throw new RuntimeException("La inscripción debe tener un alumno asociado");
-        }
-
-        Alumno alumno = alumnoRepository.findById(alumnoId)
-                .orElseThrow(() -> new RuntimeException("Alumno no encontrado con ID: " + alumnoId));
-
-        if (!alumno.getActivo()) {
-            throw new RuntimeException("No se puede crear una inscripción para un alumno inactivo");
-        }
-
-        return alumno;
-    }
-
-    private Grupo validarGrupo(Long grupoId) {
-        if (grupoId == null) {
-            throw new RuntimeException("La inscripción debe tener un grupo asociado");
-        }
-
-        Grupo grupo = grupoRepository.findById(grupoId)
-                .orElseThrow(() -> new RuntimeException("Grupo no encontrado con ID: " + grupoId));
-
-        if (!grupo.getActivo()) {
-            throw new RuntimeException("No se puede crear una inscripción para un grupo inactivo");
-        }
-
-        return grupo;
-    }
-
-    private void validarCuposDisponibles(Long grupoId) {
-        if (!grupoRepository.hasCuposDisponibles(grupoId)) {
-            throw new RuntimeException("El grupo no tiene cupos disponibles");
+    private void validarNoDuplicada(Long alumnoId, Long grupoId, Long excluirId) {
+        boolean existe = (excluirId == null)
+            ? inscripcionRepository.existsByAlumnoIdAndGrupoIdAndEstadoIn(alumnoId, grupoId, VIGENTES)
+        : inscripcionRepository.existsByAlumnoIdAndGrupoIdAndEstadoInAndIdNot(alumnoId, grupoId, VIGENTES, excluirId);
+        
+        if (existe) {
+            throw new ConflictException("El alumno ya tiene una inscripción vigente en este grupo");
         }
     }
 
-    /**
-     * Crud
-     */
+    private String normalizarEstado(String estado) {
+        String e = estado.trim().toLowerCase();
+        if (!TRANSICIONES.containsKey(e)) {
+            throw new BusinessRuleException("Estado no válido. Debe ser: activa, inactiva, suspendida o finalizada");
+        }
+        return e;
+    }
+
+    // ---------------- CRUD ----------------
     @Override
-    public Inscripcion create(Inscripcion inscripcion) {
-        // Validar alumno
-        Long alumnoId = inscripcion.getAlumno() != null ? inscripcion.getAlumno().getId() : null;
-        Alumno alumno = validarAlumno(alumnoId);
+    public Inscripcion create(InscripcionCreateDTO req) {
+        validarFechas(req.fechInicio(), req.fechFin());
+        Alumno alumno = resolverAlumno(req.alumnoId());
+        Grupo grupo = resolverGrupo(req.grupoId());
 
-        // Validar grupo
-        Long grupoId = inscripcion.getGrupo() != null ? inscripcion.getGrupo().getId() : null;
-        Grupo grupo = validarGrupo(grupoId);
+        validarNoDuplicada(alumno.getId(), grupo.getId(), null);
+        validarCupos(grupo);
 
-        // Validar que el alumno no esté ya inscrito en el grupo
-        if (inscripcionRepository.isAlumnoInscritoEnGrupo(alumnoId, grupoId)) {
-            throw new RuntimeException("El alumno ya está inscrito en este grupo");
-        }
-
-        // Validar fechas
-        validarFechas(inscripcion.getFechInicio(), inscripcion.getFechFin());
-
-        // Validar estado
-        validarEstado(inscripcion.getEstado());
-
-        // Validar método de pago
-        validarMetodoPago(inscripcion.getMetodoPago());
-
-        // Verificar cupos disponibles en el grupo
-        validarCuposDisponibles(grupoId);
-
-        // Si no se especifica fecha de inscripción, usar la actual
-        if (inscripcion.getFechInscripcion() == null) {
-            inscripcion.setFechInscripcion(LocalDate.now());
-        }
-
-        inscripcion.setAlumno(alumno);
-        inscripcion.setGrupo(grupo);
+        Inscripcion inscripcion = Inscripcion.builder()
+            .fechInscripcion(LocalDate.now(ZONA))
+            .fechInicio(req.fechInicio())
+            .fechFin(req.fechFin())
+            .estado(ACTIVA)                              // siempre nace activa
+            .metodoPago(req.metodoPago().trim())
+            .alumno(alumno)
+            .grupo(grupo)
+        .build();
 
         return inscripcionRepository.save(inscripcion);
     }
 
     @Override
-    public Inscripcion update(Long id, Inscripcion inscripcionActualizada) {
-        Inscripcion inscripcionExistente = inscripcionRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Inscripción no encontrada con ID: " + id));
+    public Inscripcion update(Long id, InscripcionUpdateDTO req) {
+        Inscripcion existente = findById(id);
 
-        // Validar fechas
-        validarFechas(inscripcionActualizada.getFechInicio(), inscripcionActualizada.getFechFin());
-
-        // Validar estado
-        validarEstado(inscripcionActualizada.getEstado());
-
-        // Validar método de pago
-        validarMetodoPago(inscripcionActualizada.getMetodoPago());
-
-        // Si se cambia el alumno, validar que exista y esté activo
-        Long nuevoAlumnoId = inscripcionActualizada.getAlumno() != null ?
-                inscripcionActualizada.getAlumno().getId() : null;
-        Long alumnoActualId = inscripcionExistente.getAlumno().getId();
-
-        if (nuevoAlumnoId != null && !nuevoAlumnoId.equals(alumnoActualId)) {
-            Alumno alumno = validarAlumno(nuevoAlumnoId);
-
-            // Validar que el nuevo alumno no esté ya inscrito en el grupo
-            Long grupoId = inscripcionActualizada.getGrupo() != null &&
-                    inscripcionActualizada.getGrupo().getId() != null ?
-                    inscripcionActualizada.getGrupo().getId() :
-                    inscripcionExistente.getGrupo().getId();
-
-            if (inscripcionRepository.isAlumnoInscritoEnGrupo(nuevoAlumnoId, grupoId)) {
-                throw new RuntimeException("El alumno ya está inscrito en este grupo");
-            }
-
-            inscripcionExistente.setAlumno(alumno);
+        if (FINALIZADA.equals(existente.getEstado())) {
+            throw new ConflictException("No se puede modificar una inscripción finalizada");
         }
+        validarFechas(req.fechInicio(), req.fechFin());
 
-        // Si se cambia el grupo, validar que exista y esté activo
-        Long nuevoGrupoId = inscripcionActualizada.getGrupo() != null ?
-                inscripcionActualizada.getGrupo().getId() : null;
-        Long grupoActualId = inscripcionExistente.getGrupo().getId();
+        existente.setFechInicio(req.fechInicio());
+        existente.setFechFin(req.fechFin());
+        existente.setMetodoPago(req.metodoPago().trim());
 
-        if (nuevoGrupoId != null && !nuevoGrupoId.equals(grupoActualId)) {
-            Grupo grupo = validarGrupo(nuevoGrupoId);
-
-            // Verificar cupos disponibles en el nuevo grupo
-            validarCuposDisponibles(nuevoGrupoId);
-
-            // Validar que el alumno no esté ya inscrito en el nuevo grupo
-            Long alumnoId = inscripcionActualizada.getAlumno() != null &&
-                    inscripcionActualizada.getAlumno().getId() != null ?
-                    inscripcionActualizada.getAlumno().getId() :
-                    inscripcionExistente.getAlumno().getId();
-
-            if (inscripcionRepository.isAlumnoInscritoEnGrupo(alumnoId, nuevoGrupoId)) {
-                throw new RuntimeException("El alumno ya está inscrito en este grupo");
-            }
-
-            inscripcionExistente.setGrupo(grupo);
-        }
-
-        inscripcionExistente.setFechInicio(inscripcionActualizada.getFechInicio());
-        inscripcionExistente.setFechFin(inscripcionActualizada.getFechFin());
-        inscripcionExistente.setEstado(inscripcionActualizada.getEstado());
-        inscripcionExistente.setMetodoPago(inscripcionActualizada.getMetodoPago());
-
-        return inscripcionRepository.save(inscripcionExistente);
+        return inscripcionRepository.save(existente);
     }
 
     @Override
     public Inscripcion cambiarEstado(Long id, String nuevoEstado) {
-        Inscripcion inscripcion = inscripcionRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Inscripción no encontrada con ID: " + id));
+        Inscripcion inscripcion = findById(id);
+        String destino = normalizarEstado(nuevoEstado);
+        String actual = inscripcion.getEstado().toLowerCase();
 
-        validarEstado(nuevoEstado);
-
-        String estadoLower = nuevoEstado.toLowerCase();
-
-        // Si se activa, verificar cupos disponibles
-        if (estadoLower.equals("activa") && !inscripcion.getEstado().equals("activa")) {
-            validarCuposDisponibles(inscripcion.getGrupo().getId());
+        if (!TRANSICIONES.getOrDefault(actual, Set.of()).contains(destino)) {
+            throw new ConflictException("No se puede pasar de '" + actual + "' a '" + destino + "'");
         }
 
-        inscripcion.setEstado(estadoLower);
+        // Al activar, alumno y grupo deben seguir activos, haber cupo y no existir otra vigente
+        if (ACTIVA.equals(destino)) {
+            resolverAlumno(inscripcion.getAlumno().getId());
+            Grupo grupo = resolverGrupo(inscripcion.getGrupo().getId());
+            validarNoDuplicada(inscripcion.getAlumno().getId(), grupo.getId(), id);
+            validarCupos(grupo);
+        }
+
+        inscripcion.setEstado(destino);
         return inscripcionRepository.save(inscripcion);
-    }
-
-    @Override
-    public Inscripcion activar(Long id) {
-        return cambiarEstado(id, "activa");
-    }
-
-    @Override
-    public Inscripcion suspender(Long id) {
-        return cambiarEstado(id, "suspender");
-    }
-
-    @Override
-    public Inscripcion finalizar(Long id) {
-        return cambiarEstado(id, "finalizada");
     }
 
     @Override
     public void deletePhysical(Long id) {
         if (!inscripcionRepository.existsById(id)) {
-            throw new RuntimeException("Inscripción no encontrada con ID: " + id);
+            throw new ResourceNotFoundException("Inscripción no encontrada con ID: " + id);
+        }
+        if (Boolean.TRUE.equals(inscripcionRepository.hasPagosAsociados(id))) {
+            throw new ConflictException(
+                    "No se puede eliminar la inscripción porque tiene pagos asociados; finalícela en su lugar");
         }
         inscripcionRepository.deleteById(id);
     }
 
+    // ---------------- Búsquedas ----------------
     @Override
+    @Transactional(readOnly = true)
     public Inscripcion findById(Long id) {
-        return inscripcionRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Inscripción no encontrada con ID: " + id));
-    }
-
-    @Override
-    public Inscripcion findByIdWithAlumnoAndGrupo(Long id) {
         return inscripcionRepository.findByIdWithAlumnoAndGrupo(id)
-                .orElseThrow(() -> new RuntimeException("Inscripción no encontrada con ID: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Inscripción no encontrada con ID: " + id));
     }
 
     @Override
-    public Inscripcion findByIdWithAllRelations(Long id) {
-        return inscripcionRepository.findByIdWithAllRelations(id)
-                .orElseThrow(() -> new RuntimeException("Inscripción no encontrada con ID: " + id));
+    @Transactional(readOnly = true)
+    public List<Inscripcion> search(InscripcionFiltro f) {
+        return inscripcionRepository.findAll(buildSpec(f), Sort.by("fechInscripcion").descending());
     }
 
     @Override
-    public List<Inscripcion> findAll() {
-        return inscripcionRepository.findAllByOrderByFechInscripcionDesc();
+    @Transactional(readOnly = true)
+    public Page<Inscripcion> search(InscripcionFiltro f, Pageable pageable) {
+        return inscripcionRepository.findAll(buildSpec(f), pageable);
     }
 
-    @Override
-    public List<Inscripcion> findAllWithAlumnoAndGrupo() {
-        return inscripcionRepository.findAllWithAlumnoAndGrupo();
-    }
-
-    @Override
-    public List<Inscripcion> findByEstado(String estado) {
-        return inscripcionRepository.findByEstadoOrderByFechInscripcionDesc(estado);
-    }
-
-    @Override
-    public List<Inscripcion> findActivasWithAlumnoAndGrupo() {
-        return inscripcionRepository.findAllActivasWithAlumnoAndGrupo();
-    }
-
-    @Override
-    public List<Inscripcion> findByAlumno(Long alumnoId) {
-        return inscripcionRepository.findByAlumnoIdOrderByFechInscripcionDesc(alumnoId);
-    }
-
-    @Override
-    public List<Inscripcion> findActivasByAlumno(Long alumnoId) {
-        return inscripcionRepository.findActivasByAlumnoId(alumnoId);
-    }
-
-    @Override
-    public List<Inscripcion> findByGrupo(Long grupoId) {
-        return inscripcionRepository.findByGrupoIdOrderByFechInscripcionDesc(grupoId);
-    }
-
-    @Override
-    public List<Inscripcion> findActivasByGrupo(Long grupoId) {
-        return inscripcionRepository.findActivasByGrupoId(grupoId);
-    }
-
-    @Override
-    public List<Inscripcion> findByApoderado(Long apoderadoId) {
-        return inscripcionRepository.findByApoderadoId(apoderadoId);
-    }
-
-    @Override
-    public List<Inscripcion> findActivasByApoderado(Long apoderadoId) {
-        return inscripcionRepository.findActivasByApoderadoId(apoderadoId);
-    }
-
-    @Override
-    public List<Inscripcion> findByFechasInscripcionBetween(LocalDate fechaInicio, LocalDate fechaFin) {
-        if (fechaInicio == null || fechaFin == null) {
-            throw new RuntimeException("La fecha de inicio y fin son obligatorias");
+    private Specification<Inscripcion> buildSpec(InscripcionFiltro f) {
+        if (f.inscritoDesde() != null && f.inscritoHasta() != null
+                && f.inscritoDesde().isAfter(f.inscritoHasta())) {
+            throw new BusinessRuleException("'inscritoDesde' no puede ser posterior a 'inscritoHasta'");
         }
 
-        if (fechaInicio.isAfter(fechaFin)) {
-            throw new RuntimeException("La fecha de inicio no puede ser después de la fecha de fin");
-        }
+        return (root, query, cb) -> {
+            // Trae alumno y grupo en la misma consulta (evita N+1), salvo en consultas de conteo
+            if (query.getResultType() != Long.class && query.getResultType() != long.class) {
+                root.fetch("alumno", JoinType.LEFT);
+                root.fetch("grupo", JoinType.LEFT);
+            }
 
-        return inscripcionRepository.findByFechInscripcionBetween(fechaInicio, fechaFin);
+            List<Predicate> p = new ArrayList<>();
+            if (f.alumnoId() != null) {
+                p.add(cb.equal(root.get("alumno").get("id"), f.alumnoId()));
+            }
+            if (f.alumnoRut() != null && !f.alumnoRut().isBlank()) {
+                p.add(cb.equal(root.get("alumno").get("rut"), f.alumnoRut().trim()));
+            }
+            if (f.grupoId() != null) {
+                p.add(cb.equal(root.get("grupo").get("id"), f.grupoId()));
+            }
+            if (f.categoriaId() != null) {
+                p.add(cb.equal(root.get("grupo").get("cate").get("id"), f.categoriaId()));
+            }
+            if (f.sucursalId() != null) {
+                p.add(cb.equal(root.get("grupo").get("sucursal").get("id"), f.sucursalId()));
+            }
+            if (f.apoderadoId() != null) {
+                // Subconsulta: evita duplicar filas al recorrer la colección de apoderados
+                Subquery<Long> sq = query.subquery(Long.class);
+                Root<Alumno> a = sq.from(Alumno.class);
+                Join<Alumno, Apoderado> ap = a.join("apoderados");
+                sq.select(a.get("id")).where(cb.equal(ap.get("id"), f.apoderadoId()));
+                p.add(root.get("alumno").get("id").in(sq));
+            }
+            if (f.estado() != null && !f.estado().isBlank()) {
+                p.add(cb.equal(root.get("estado"), f.estado().trim().toLowerCase()));
+            }
+            if (f.metodoPago() != null && !f.metodoPago().isBlank()) {
+                p.add(cb.equal(cb.lower(root.get("metodoPago")), f.metodoPago().trim().toLowerCase()));
+            }
+            if (f.inscritoDesde() != null) {
+                p.add(cb.greaterThanOrEqualTo(root.<LocalDate>get("fechInscripcion"), f.inscritoDesde()));
+            }
+            if (f.inscritoHasta() != null) {
+                p.add(cb.lessThanOrEqualTo(root.<LocalDate>get("fechInscripcion"), f.inscritoHasta()));
+            }
+            return cb.and(p.toArray(new Predicate[0]));
+        };
     }
 
-    @Override
-    public List<Inscripcion> findByCategoria(Long categoriaId) {
-        return inscripcionRepository.findByCategoriaId(categoriaId);
-    }
+    // ---------------- Estadísticas ----------------
 
     @Override
-    public List<Inscripcion> findActivasByCategoria(Long categoriaId) {
-        return inscripcionRepository.findActivasByCategoriaId(categoriaId);
-    }
-
-    @Override
-    public List<Inscripcion> findBySucursal(Long sucursalId) {
-        return inscripcionRepository.findBySucursalId(sucursalId);
-    }
-
-    @Override
-    public List<Inscripcion> findActivasBySucursal(Long sucursalId) {
-        return inscripcionRepository.findActivasBySucursalId(sucursalId);
-    }
-
-    /**
-     * Validaciones
-     */
-    @Override
-    public boolean isAlumnoInscritoEnGrupo(Long alumnoId, Long grupoId) {
-        return inscripcionRepository.isAlumnoInscritoEnGrupo(alumnoId, grupoId);
-    }
-
-    @Override
-    public boolean hasInscripcionesActivas(Long grupoId) {
-        return inscripcionRepository.hasInscripcionesActivas(grupoId);
-    }
-
-    @Override
-    public boolean hasInscripcionesActivasByAlumno(Long alumnoId) {
-        return inscripcionRepository.hasInscripcionesActivasByAlumno(alumnoId);
-    }
-
-    @Override
-    public boolean isInscripcionActiva(Long id) {
-        Boolean activa = inscripcionRepository.isInscripcionActiva(id);
-        if (activa == null) {
-            throw new RuntimeException("Inscripción no encontrada con ID: " + id);
-        }
-        return activa;
-    }
-
-    /**
-     * Estadistica
-     */
-    @Override
+    @Transactional(readOnly = true)
     public EstadisticasInscripcionDTO getEstadisticas() {
-        return EstadisticasInscripcionDTO.builder()
-                .total(inscripcionRepository.count())
-                .activas(inscripcionRepository.countInscripcionesActivas())
-                .inactivas(inscripcionRepository.countInscripcionesInactivas())
-                .suspendidas(inscripcionRepository.countInscripcionesSuspendidas())
-                .finalizadas(inscripcionRepository.countInscripcionesFinalizadas())
-                .inscripcionesPorEstado(inscripcionRepository.countInscripcionesByEstado())
-                .inscripcionesPorMetodoPago(inscripcionRepository.countInscripcionesByMetodoPago())
-                .inscripcionesPorMes(inscripcionRepository.countInscripcionesByMes())
-                .inscripcionesPorAlumno(inscripcionRepository.countInscripcionesByAlumno())
-                .inscripcionesPorGrupo(inscripcionRepository.countInscripcionesByGrupo())
-                .inscripcionesActivasPorGrupo(inscripcionRepository.countInscripcionesActivasByGrupo())
-                .inscripcionesPorCategoria(inscripcionRepository.countInscripcionesByCategoria())
-                .inscripcionesPorSucursal(inscripcionRepository.countInscripcionesBySucursal())
-                .build();
+        return new EstadisticasInscripcionDTO(
+            inscripcionRepository.count(),
+            inscripcionRepository.countInscripcionesActivas(),
+            inscripcionRepository.countInscripcionesInactivas(),
+            inscripcionRepository.countInscripcionesSuspendidas(),
+            inscripcionRepository.countInscripcionesFinalizadas(),
+            toConteos(inscripcionRepository.countInscripcionesByEstado()),
+            toConteos(inscripcionRepository.countInscripcionesByMetodoPago()),
+            inscripcionRepository.countInscripcionesByMes().stream()
+                .map(r -> new ConteoMesDTO(
+                    ((Number) r[0]).intValue(),
+                    ((Number) r[1]).intValue(),
+                    ((Number) r[2]).longValue())
+                )
+            .toList(),
+            toConteos(inscripcionRepository.countInscripcionesByAlumno()),
+            toConteos(inscripcionRepository.countInscripcionesByGrupo()),
+            toConteos(inscripcionRepository.countInscripcionesActivasByGrupo()),
+            toConteos(inscripcionRepository.countInscripcionesByCategoria()),
+            toConteos(inscripcionRepository.countInscripcionesBySucursal())
+        );
+    }
+
+    private List<ConteoDTO> toConteos(List<Object[]> filas) {
+        return filas.stream()
+                .map(r -> new ConteoDTO(String.valueOf(r[0]), ((Number) r[1]).longValue()))
+                .toList();
     }
 }

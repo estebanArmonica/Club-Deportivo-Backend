@@ -193,7 +193,8 @@ public class ApoderadoServiceImpl implements IApoderadoService {
                     String estadoCuota = "PENDIENTE";
                     int monto = 0;
 
-                    Optional<Inscripcion> insc = inscripcionRepository.findInscripcionActivaByAlumnoId(alumno.getId());
+                    Optional<Inscripcion> insc = inscripcionRepository
+                        .findFirstByAlumnoIdAndEstadoIgnoreCaseOrderByFechInscripcionDesc(alumno.getId(), "activa");
                     if (insc.isPresent()) {
                         Inscripcion i = insc.get();
                         if (i.getGrupo() != null) {

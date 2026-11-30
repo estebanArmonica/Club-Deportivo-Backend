@@ -9,6 +9,11 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.filter.CorsFilter;
 
+/**
+ * Configuración global para los CORS en Java API REST
+ * Ayuda a configurar los diferentes dominios y links los cuales pueden interactuar con
+ * nuestra API Final.
+*/
 @Configuration
 public class CorsConfig {
     

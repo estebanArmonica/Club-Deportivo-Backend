@@ -11,7 +11,6 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import org.springframework.data.annotation.CreatedDate;
 
 import java.time.LocalDate;
 
@@ -46,7 +45,6 @@ public class Club {
     @Builder.Default
     private Boolean activo = true;
 
-    @CreatedDate
-    @Column(name = "fech_creacion", nullable = false)
+    @Column(name = "fech_creacion", nullable = false, updatable = false)
     private LocalDate fechCreacion;
 }

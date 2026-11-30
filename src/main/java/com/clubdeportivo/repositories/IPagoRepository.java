@@ -2,6 +2,7 @@ package com.clubdeportivo.repositories;
 
 import com.clubdeportivo.models.Pago;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -10,7 +11,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 @Repository
-public interface IPagoRepository extends JpaRepository<Pago, Long> {
+public interface IPagoRepository extends JpaRepository<Pago, Long>, JpaSpecificationExecutor<Pago> {
     // ============================================================
     // BÚSQUEDAS BÁSICAS
     // ============================================================
@@ -192,29 +193,27 @@ public interface IPagoRepository extends JpaRepository<Pago, Long> {
                                           @Param("fechaInicio") LocalDate fechaInicio,
                                           @Param("fechaFin") LocalDate fechaFin);
 
-    /**
-     * Promedio de monto de pagos por estado
-     */
-    @Query("SELECT p.estado, AVG(p.monto) FROM Pago p GROUP BY p.estado")
-    List<Object[]> avgPagosByEstado();
 
     /**
      * Monto máximo de pago
      */
-    @Query("SELECT MAX(p.monto) FROM Pago p")
+    @Query("SELECT COALESCE(MAX(p.monto), 0) FROM Pago p")
     Integer findMaxMonto();
 
     /**
      * Monto mínimo de pago
      */
-    @Query("SELECT MIN(p.monto) FROM Pago p")
+    @Query("SELECT COALESCE(MIN(p.monto), 0) FROM Pago p")
     Integer findMinMonto();
 
     /**
      * Contar pagos pendientes
      */
-    @Query("SELECT COUNT(p) FROM Pago p WHERE p.estado = 'pendiente'")
-    Long countPagosPendientes();
+    long countByEstado(String estado);
+
+    @Query("SELECT COALESCE(SUM(p.monto), 0L) FROM Pago p " +
+        "WHERE p.estado = :estado AND p.fechPago BETWEEN :desde AND :hasta")
+    Long sumMontoByEstadoAndFechasBetween(@Param("estado") String estado, @Param("desde") LocalDate desde, @Param("hasta") LocalDate hasta);
 
     /**
      * Contar pagos pagados
@@ -235,66 +234,15 @@ public interface IPagoRepository extends JpaRepository<Pago, Long> {
     Long countPagosReembolsados();
 
     // ============================================================
-    // CONSULTAS DE VALIDACIÓN
-    // ============================================================
-
-    /**
-     * Verificar si existe un pago con el mismo monto, fecha y método en el mismo día
-     */
-    @Query("SELECT CASE WHEN COUNT(p) > 0 THEN true ELSE false END " +
-            "FROM Pago p " +
-            "WHERE p.monto = :monto " +
-            "AND p.fechPago = :fecha " +
-            "AND p.metodoPago = :metodoPago " +
-            "AND p.id != :id")
-    Boolean existsPagoDuplicado(@Param("monto") int monto,
-                                @Param("fecha") LocalDate fecha,
-                                @Param("metodoPago") String metodoPago,
-                                @Param("id") Long id);
-
-    /**
-     * Verificar si un pago está pagado
-     */
-    @Query("SELECT p.estado = 'pagado' FROM Pago p WHERE p.id = :id")
-    Boolean isPagoPagado(@Param("id") Long id);
-
-    /**
-     * Verificar si un pago está pendiente
-     */
-    @Query("SELECT p.estado = 'pendiente' FROM Pago p WHERE p.id = :id")
-    Boolean isPagoPendiente(@Param("id") Long id);
-
-    // ============================================================
     // CONSULTAS PARA REPORTES
     // ============================================================
 
     /**
-     * Obtener pagos del día actual
-     */
-    @Query("SELECT p FROM Pago p WHERE p.fechPago = CURRENT_DATE")
-    List<Pago> findPagosDelDia();
-
-    /**
-     * Obtener pagos de la semana actual
-     */
-    @Query("SELECT p FROM Pago p WHERE p.fechPago >= FUNCTION('DAY', -7, CURRENT_DATE)")
-    List<Pago> findPagosDeLaSemana();
-
-    /**
-     * Obtener pagos del mes actual
-     */
-    @Query("SELECT p FROM Pago p WHERE EXTRACT(MONTH FROM p.fechPago) = EXTRACT(MONTH FROM CURRENT_DATE) " +
-            "AND EXTRACT(YEAR FROM p.fechPago) = EXTRACT(YEAR FROM CURRENT_DATE)")
-    List<Pago> findPagosDelMes();
-
-    /**
      * Obtener resumen de pagos por día
      */
-    @Query("SELECT p.fechPago, COUNT(p), SUM(p.monto) " +
-            "FROM Pago p " +
-            "WHERE p.fechPago BETWEEN :fechaInicio AND :fechaFin " +
-            "GROUP BY p.fechPago " +
-            "ORDER BY p.fechPago DESC")
-    List<Object[]> getResumenDiario(@Param("fechaInicio") LocalDate fechaInicio,
-                                    @Param("fechaFin") LocalDate fechaFin);
+    @Query("SELECT p.fechPago, COUNT(p), COALESCE(SUM(p.monto), 0L) " +
+        "FROM Pago p " +
+        "WHERE p.estado = 'pagado' AND p.fechPago BETWEEN :desde AND :hasta " +
+        "GROUP BY p.fechPago ORDER BY p.fechPago DESC")
+    List<Object[]> getResumenDiario(@Param("desde") LocalDate desde, @Param("hasta") LocalDate hasta);
 }

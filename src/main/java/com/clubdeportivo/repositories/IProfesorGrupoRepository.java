@@ -2,6 +2,7 @@ package com.clubdeportivo.repositories;
 
 import com.clubdeportivo.models.ProfesorGrupo;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -11,7 +12,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface IProfesorGrupoRepository extends JpaRepository<ProfesorGrupo, Long> {
+public interface IProfesorGrupoRepository extends JpaRepository<ProfesorGrupo, ProfesorGrupo.ProfesorGrupoId>, JpaSpecificationExecutor<ProfesorGrupo> {
     // ============================================================
     // BÚSQUEDAS BÁSICAS
     // ============================================================
@@ -213,8 +214,9 @@ public interface IProfesorGrupoRepository extends JpaRepository<ProfesorGrupo, L
     /**
      * Buscar registro por ID con su usuario y grupo (evita N+1)
      */
-    @Query("SELECT p FROM ProfesorGrupo p LEFT JOIN FETCH p.user LEFT JOIN FETCH p.grupo WHERE p.id = :id")
-    Optional<ProfesorGrupo> findByIdWithUsuarioAndGrupo(@Param("id") Long id);
+    @Query("SELECT p FROM ProfesorGrupo p LEFT JOIN FETCH p.user LEFT JOIN FETCH p.grupo " +
+           "WHERE p.id.idProfesor = :idProfesor AND p.id.idGrupo = :idGrupo")
+    Optional<ProfesorGrupo> findByIdWithUsuarioAndGrupo(@Param("idProfesor") Long idProfesor, @Param("idGrupo") Long idGrupo);
 
     /**
      * Buscar registro por ID con todas sus relaciones (usuario, grupo, categoría, sucursal)

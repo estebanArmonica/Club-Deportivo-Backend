@@ -2,6 +2,7 @@ package com.clubdeportivo.repositories;
 
 import com.clubdeportivo.models.Categoria;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -10,7 +11,7 @@ import java.util.Optional;
 import java.util.List;
 
 @Repository
-public interface ICategoriaRepository extends JpaRepository<Categoria, Long> {
+public interface ICategoriaRepository extends JpaRepository<Categoria, Long>, JpaSpecificationExecutor<Categoria> {
     /*
      * Esté repositorio tiene el fin de realizar la logica de negocio en Categoria
      * realizando busquedas faciles hasta métodos de consultas SQL técnicas
@@ -26,12 +27,10 @@ public interface ICategoriaRepository extends JpaRepository<Categoria, Long> {
     List<Categoria> findByNombreContainingIgnoreCase(String nombre);
     List<Categoria> findByActivoTrue();
     List<Categoria> findByActivoFalse();
-    Boolean existsByNombre(String nombre);
 
-    @Query("SELECT CASE WHEN COUNT(c) > 0 THEN true ELSE false END " +
-            "FROM Categoria c " +
-            "WHERE c.nombre = :nombre AND c.id != :id")
-    Boolean existsByNombreAndIdNot(@Param("nombre") String nombre, @Param("id") Long id);
+    // validaciones
+    Boolean existsByNombreIgnoreCaseAndDeporteId(String nombre, Long deporteId);
+    Boolean existsByNombreIgnoreCaseAndDeporteIdAndIdNot(String nombre, Long deporteId, Long id);
 
     /*
      * ===========================================================================================

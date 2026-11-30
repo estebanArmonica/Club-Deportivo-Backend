@@ -73,22 +73,6 @@ public class AlumnoServiceImpl implements IAlumnoService {
         }
     }
 
-    private void validarApoderados(Alumno alumno) {
-        if (alumno.getApoderados() == null || alumno.getApoderados().isEmpty()) {
-            throw new RuntimeException("El alumno debe tener al menos un apoderado");
-        }
-
-        for (Apoderado apoderado : alumno.getApoderados()) {
-            if (apoderado.getId() == null) {
-                throw new RuntimeException("El apoderado no tiene ID válido");
-            }
-
-            if (!apoderadoRepository.existsById(apoderado.getId())) {
-                throw new RuntimeException("Apoderado no encontrado con ID: " + apoderado.getId());
-            }
-        }
-    }
-
     // crud de logica de negocio
     @Override
     public Alumno create(AlumnoRequestDTO request) {

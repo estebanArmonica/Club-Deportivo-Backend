@@ -1,24 +1,38 @@
 package com.clubdeportivo.controllers;
 
-import com.clubdeportivo.dtos.user.UsuarioDTO;
-import com.clubdeportivo.dtos.user.UsuarioUpdateDTO;
+import java.net.URI;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+
+import com.clubdeportivo.dtos.user.UsuarioClubesDTO;
+import com.clubdeportivo.dtos.user.UsuarioCreateDTO;
+import com.clubdeportivo.dtos.user.UsuarioFiltro;
+import com.clubdeportivo.dtos.user.UsuarioPasswordDTO;
+import com.clubdeportivo.dtos.user.UsuarioPatchDTO;
+import com.clubdeportivo.dtos.user.UsuarioResponseDTO;
+import com.clubdeportivo.dtos.user.UsuarioRolesDTO;
+import com.clubdeportivo.dtos.user.UsuarioUpdateDTO;
+import com.clubdeportivo.mappers.usuario.UsuarioMapper;
 import com.clubdeportivo.models.Usuario;
 import com.clubdeportivo.services.user.IUsuarioService;
+
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.web.PageableDefault;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-
-import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Optional;
 
 @Slf4j
 @RestController
@@ -27,101 +41,89 @@ import java.util.Optional;
 @Tag(name = "Usuarios", description = "Endpoints for usuarios")
 public class UsuarioController {
     private final IUsuarioService usuarioService;
+    private final UsuarioMapper usuarioMapper;
 
-    // Metodo POST
-    @PostMapping("/create-user")
-    public ResponseEntity<Usuario> create(@Valid @RequestBody UsuarioDTO userDto) {
-        Usuario usuario = new Usuario();
-        usuario.setNombre(userDto.getNombre());
-        usuario.setApellido(userDto.getApellido());
-        usuario.setEmail(userDto.getEmail());
-        usuario.setPassword(userDto.getPassword());
-        usuario.setFechNacimiento(userDto.getFechNacimiento());
-        usuario.setTelefono(userDto.getTelefono());
-        usuario.setIsActive(userDto.getActivo() != null ? userDto.getActivo() : true);
-        usuario.setCreatedAt(LocalDateTime.now());
+    /**
+     * ========================================================
+     * Métodos GET
+     * ========================================================
+    */
 
-        Usuario created = usuarioService.createUser(usuario);
-        return ResponseEntity.status(HttpStatus.CREATED).body(created);
-    }
-
-    // Metodo PUT
-    @PutMapping("/update-user/{id}")
-    public ResponseEntity<Usuario> update(@PathVariable Long id, @Valid @RequestBody UsuarioUpdateDTO usuarioDto) {
-        Usuario usuario = new Usuario();
-        usuario.setNombre(usuarioDto.getNombre());
-        usuario.setApellido(usuarioDto.getApellido());
-        usuario.setEmail(usuarioDto.getEmail());
-        usuario.setIsActive(usuarioDto.getActivo());
-
-        Usuario updated = usuarioService.updateUser(id, usuario);
-        return ResponseEntity.ok(updated);
-    }
-
-    // Metodo GET
-    @GetMapping("/list-user/{id}")
-    public ResponseEntity<Usuario> getById(@PathVariable Long id) {
-        Optional<Usuario> usuario = usuarioService.findById(id);
-        return usuario.map(ResponseEntity::ok)
-                .orElseThrow(() -> new RuntimeException("Usuario no encontrado con ID: " + id));
-    }
-
-    @GetMapping("/email/{email}")
-    public ResponseEntity<Usuario> getByEmail(@PathVariable String email) {
-        Optional<Usuario> usuario = usuarioService.findByEmail(email);
-        return usuario.map(ResponseEntity::ok)
-                .orElseThrow(() -> new RuntimeException("Usuario no encontrado con email: " + email));
-    }
-
-    @GetMapping("/list-all")
-    public ResponseEntity<Page<Usuario>> getAll(
+    @GetMapping
+    public ResponseEntity<Page<UsuarioResponseDTO>> getAll(
+            UsuarioFiltro filtro,
             @PageableDefault(size = 10, sort = "id") Pageable pageable) {
-        Page<Usuario> usuarios = usuarioService.findAll(pageable);
-        return ResponseEntity.ok(usuarios);
+        return ResponseEntity.ok(usuarioService.search(filtro, pageable).map(usuarioMapper::toResponse));
     }
 
-    // Metodo DELETE
-    @DeleteMapping("/delete-user/{id}")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        usuarioService.deleteUser(id);
+    @GetMapping("/{id}")
+    public ResponseEntity<UsuarioResponseDTO> getById(@PathVariable Long id) {
+        return ResponseEntity.ok(usuarioMapper.toResponse(usuarioService.findById(id)));
+    }
+
+    /**
+     * ========================================================
+     * Método POST
+     * ========================================================
+    */
+
+    @PostMapping
+    public ResponseEntity<UsuarioResponseDTO> create(@Valid @RequestBody UsuarioCreateDTO request) {
+        Usuario created = usuarioService.create(request);
+
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+            .path("/{id}")
+            .buildAndExpand(created.getId())
+        .toUri();
+
+        return ResponseEntity.created(location).body(usuarioMapper.toResponse(created));
+    }
+
+    /**
+     * ========================================================
+     * Método PUT/PATCH
+     * ========================================================
+    */
+   
+    @PutMapping("/{id}")
+    public ResponseEntity<UsuarioResponseDTO> update(@PathVariable Long id, @Valid @RequestBody UsuarioUpdateDTO request) {
+        return ResponseEntity.ok(usuarioMapper.toResponse(usuarioService.update(id, request)));
+    }
+
+    /** PATCH /usuarios/{id}  body: { "activo": false }  (activar / desactivar) */
+    @PatchMapping("/{id}")
+    public ResponseEntity<UsuarioResponseDTO> patch(@PathVariable Long id, @Valid @RequestBody UsuarioPatchDTO request) {
+        return ResponseEntity.ok(usuarioMapper.toResponse(usuarioService.cambiarActivo(id, request.activo())));
+    }
+
+    /** PUT /usuarios/{id}/password  body: { "passwordActual": "...", "passwordNueva": "..." } */
+    @PutMapping("/{id}/password")
+    public ResponseEntity<Void> changePassword(@PathVariable Long id, @Valid @RequestBody UsuarioPasswordDTO request) {
+        usuarioService.changePassword(id, request);
         return ResponseEntity.noContent().build();
     }
 
-    // otros endpoints
-    @PatchMapping("/{id}/cambiar-password")
-    public ResponseEntity<Void> changePassword(
-            @PathVariable Long id,
-            @RequestParam String newPassword) {
-        usuarioService.changePassword(id, newPassword);
-        return ResponseEntity.ok().build();
+    /** PUT /usuarios/{id}/roles  body: { "rolesIds": [1, 2] }  (reemplaza el conjunto completo) */
+    @PutMapping("/{id}/roles")
+    public ResponseEntity<UsuarioResponseDTO> asignarRoles(@PathVariable Long id, @Valid @RequestBody UsuarioRolesDTO request) {
+        return ResponseEntity.ok(usuarioMapper.toResponse(usuarioService.asignarRoles(id, request.rolesIds())));
     }
 
-    @PatchMapping("/{id}/activar")
-    public ResponseEntity<Void> activate(@PathVariable Long id) {
-        usuarioService.activateUser(id);
-        return ResponseEntity.ok().build();
+    /** PUT /usuarios/{id}/clubes  body: { "clubesIds": [1] }  (reemplaza el conjunto completo) */
+    @PutMapping("/{id}/clubes")
+    public ResponseEntity<UsuarioResponseDTO> asignarClubes(@PathVariable Long id, @Valid @RequestBody UsuarioClubesDTO request) {
+        return ResponseEntity.ok(usuarioMapper.toResponse(usuarioService.asignarClubes(id, request.clubesIds())));
     }
 
-    @PatchMapping("/{id}/desactivar")
-    public ResponseEntity<Void> deactivate(@PathVariable Long id) {
-        usuarioService.deactivateUser(id);
-        return ResponseEntity.ok().build();
-    }
+    /**
+     * ========================================================
+     * Métodos DELETE
+     * ========================================================
+    */
 
-    @PatchMapping("/{id}/roles")
-    public ResponseEntity<Usuario> asignarRoles(@PathVariable Long id, @RequestBody List<Long> rolesId) {
-        Usuario updatedRoles = usuarioService.asignarRoles(id, rolesId);
-        return ResponseEntity.ok(updatedRoles);
-    }
-
-    // Validaciones
-    @GetMapping("/validar/email")
-    public ResponseEntity<Boolean> existsByEmail(@RequestParam String email) {
-        return ResponseEntity.ok(usuarioService.existsByEmail(email));
-    }
-
-    @GetMapping("/validar/{id}")
-    public ResponseEntity<Boolean> existsById(@PathVariable Long id) {
-        return ResponseEntity.ok(usuarioService.findById(id).isPresent());
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(@PathVariable Long id) {
+        usuarioService.delete(id);
+        return ResponseEntity.noContent().build();
     }
 }

@@ -1,142 +1,127 @@
 package com.clubdeportivo.services.deporte.utils;
 
+import java.util.ArrayList;
 import java.util.List;
 
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.clubdeportivo.dtos.deporte.DeporteFiltro;
+import com.clubdeportivo.dtos.deporte.DeporteRequestDTO;
+import com.clubdeportivo.dtos.deporte.EstadisticasDeporteDTO;
+import com.clubdeportivo.errors.ConflictException;
+import com.clubdeportivo.errors.ResourceNotFoundException;
 import com.clubdeportivo.models.Deporte;
 import com.clubdeportivo.repositories.IDeporteRepository;
 import com.clubdeportivo.services.deporte.IDeporteService;
-import com.clubdeportivo.dtos.deporte.EstadisticasDeporteDTO;
 
-@Slf4j
-@Service
-@Transactional
-@RequiredArgsConstructor
+import jakarta.persistence.criteria.Predicate;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j 
+@Service 
+@Transactional 
+@RequiredArgsConstructor 
 public class DeporteServiceImpl implements IDeporteService {
 
-    private final IDeporteRepository deporteRepo;
+    private final IDeporteRepository deporteRepository;
+
+    // ---------------- Helpers privados ----------------
+
+    /** Un deporte solo se desactiva si no tiene categorías activas (vale para DELETE y PUT). */
+    private void validarPuedeDesactivar(Long id) {
+        if (Boolean.TRUE.equals(deporteRepository.hasCategoriasActivas(id))) {
+            throw new ConflictException("No se puede desactivar el deporte porque tiene categorías activas");
+        }
+    }
+
+    // ---------------- Logica del negocio ----------------
 
     @Override
-    public Deporte create(Deporte deporte) {
-        // validamos que el nombre del deporte no exista
-        if(deporteRepo.existsByNombre(deporte.getNombre())) {
-            throw new RuntimeException("Ya existe un deporte con el nombre: " + deporte.getNombre());
+    public Deporte create(DeporteRequestDTO req) {
+        String nombre = req.nombre().trim();
+
+        if (deporteRepository.existsByNombreIgnoreCase(nombre)) {
+            throw new ConflictException("Ya existe un deporte con el nombre: " + nombre);
         }
 
-        // Validamos que el nombre no esté vacío
-        if (deporte.getNombre() == null || deporte.getNombre().trim().isEmpty()) {
-            throw new RuntimeException("El nombre del deporte es obligatorio");
-        }
+        Deporte deporte = Deporte.builder()
+                .nombre(nombre)
+                .descripcion(req.descripcion().trim())
+                .activo(req.activo() != null ? req.activo() : true)
+                .build();
 
-        // Validamos que la descripción no esté vacía
-        if (deporte.getDescripcion() == null || deporte.getDescripcion().trim().isEmpty()) {
-            throw new RuntimeException("La descripción del deporte es obligatoria");
-        }
-
-        return deporteRepo.save(deporte);
+        return deporteRepository.save(deporte);
     }
 
     @Override
-    public Deporte update(Long id, Deporte deporte) {
-        Deporte deporteExiste = deporteRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException("Deporte con el ID no encontrado: " + id));
+    public Deporte update(Long id, DeporteRequestDTO req) {
+        Deporte existente = findById(id);
+        String nombre = req.nombre().trim();
 
-        // Validamos que el nombre no exista en otro deporte
-        if(deporteRepo.existsByNombreAndIdNot(deporte.getNombre(), id)){
-            throw new RuntimeException("Ya existe otro deporte con el nombre: " + deporte.getNombre());
+        if (deporteRepository.existsByNombreIgnoreCaseAndIdNot(nombre, id)) {
+            throw new ConflictException("Ya existe otro deporte con el nombre: " + nombre);
         }
 
-        // validamos que el nombre no esté vacío
-        if(deporte.getNombre() == null || deporte.getNombre().trim().isEmpty()){
-            throw new RuntimeException("El nombre del deporte es obligatorio." );
+        // Si este PUT desactiva el deporte, se aplican las mismas reglas que el DELETE
+        if (Boolean.FALSE.equals(req.activo()) && Boolean.TRUE.equals(existente.getActivo())) {
+            validarPuedeDesactivar(id);
         }
 
-        // validamos que la descripcion no esté vacía
-        if(deporte.getDescripcion() == null || deporte.getDescripcion().trim().isEmpty()){
-            throw new RuntimeException("La descripcion del deporte es obligatorio." );
-        }
+        existente.setNombre(nombre);
+        existente.setDescripcion(req.descripcion().trim());
+        if (req.activo() != null) existente.setActivo(req.activo());
 
-        // actualizamos los datos de un deporte
-        deporteExiste.setNombre(deporte.getNombre());
-        deporteExiste.setDescripcion(deporte.getDescripcion());
-        deporteExiste.setActivo(deporte.getActivo());
-
-        return deporteRepo.save(deporteExiste);
+        return deporteRepository.save(existente);
     }
 
     @Override
     public void delete(Long id) {
-        Deporte deporte = deporteRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException("Deporte no encontrado con ID: " + id));
-
-        deporte.setActivo(false);
-        deporteRepo.save(deporte);
+        Deporte deporte = findById(id);
+        if (Boolean.TRUE.equals(deporte.getActivo())) {
+            validarPuedeDesactivar(id);
+            deporte.setActivo(false);
+            deporteRepository.save(deporte);
+        }
     }
 
+    // ---------------- Búsquedas ----------------
+
     @Override
+    @Transactional(readOnly = true)
     public Deporte findById(Long id) {
-        return deporteRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException("Deporte con el ID no encontrado: " + id));
+        return deporteRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Deporte no encontrado con ID: " + id));
     }
 
     @Override
-    public Deporte findByNombre(String nombre) {
-        return deporteRepo.findByNombre(nombre)
-                .orElseThrow(() -> new RuntimeException("Deporte con el nombre no encontrado: " + nombre));
+    @Transactional(readOnly = true)
+    public List<Deporte> search(DeporteFiltro f) {
+        Specification<Deporte> spec = (root, query, cb) -> {
+            List<Predicate> p = new ArrayList<>();
+            if (f.activo() != null) {
+                p.add(cb.equal(root.get("activo"), f.activo()));
+            }
+            if (f.nombre() != null && !f.nombre().isBlank()) {
+                p.add(cb.like(cb.lower(root.get("nombre")), "%" + f.nombre().trim().toLowerCase() + "%"));
+            }
+            return cb.and(p.toArray(new Predicate[0]));
+        };
+
+        return deporteRepository.findAll(spec, Sort.by("nombre").ascending());
     }
 
+    // ---------------- Estadísticas ----------------
     @Override
-    public List<Deporte> findAll() {
-        return deporteRepo.findAllByOrderByNombreAsc();
-    }
-
-    @Override
-    public List<Deporte> findActivos() {
-        return deporteRepo.findByActivoTrueOrderByNombreAsc();
-    }
-
-    @Override
-    public List<Deporte> searchByNombre(String nombre) {
-        if(nombre == null || nombre.trim().isEmpty()){
-            return findAll();
-        }
-        return deporteRepo.findByNombreContainingIgnoreCaseOrderByNombreAsc(nombre);
-    }
-
-    @Override
-    public List<Object[]> getDeportesParaSelect() {
-        return deporteRepo.findIdAndNombreByActivoTrue();
-    }
-
-    @Override
-    public List<Object[]> getTodosDeportesParaSelect() {
-        return deporteRepo.findAllIdAndNombre();
-    }
-
-    @Override
+    @Transactional(readOnly = true)
     public EstadisticasDeporteDTO getEstadisticas() {
-        return EstadisticasDeporteDTO.builder()
-                .total(deporteRepo.countTotalDeportes())
-                .activos(deporteRepo.countDeportesActivos())
-                .inactivos(deporteRepo.countDeportesInactivos())
-                .build();
-    }
-
-    @Override
-    public boolean existsById(Long id) {
-        return deporteRepo.existsById(id);
-    }
-
-    @Override
-    public boolean isActivo(Long id) {
-        Boolean activo = deporteRepo.isDeporteActivo(id);
-        if(activo == null){
-            throw new RuntimeException("Deporte no encontrado con ID: " + id);
-        }
-        return activo;
+        return new EstadisticasDeporteDTO(
+                deporteRepository.countTotalDeportes(),
+                deporteRepository.countDeportesActivos(),
+                deporteRepository.countDeportesInactivos()
+        );
     }
 }
