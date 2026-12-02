@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -53,6 +54,7 @@ public class EncargadoSucursalController {
      * @return       -> devuelve un objeto json
     */
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'PROFESOR_GRUPO')")
     public ResponseEntity<List<EncargadoSucursalResponseDTO>> getAll(EncargadoSucursalFiltro filtro) {
         return ResponseEntity.ok(encargadoMapper.toResponseList(encargadoService.search(filtro)));
     }
@@ -64,6 +66,10 @@ public class EncargadoSucursalController {
      * @return           -> devuelve un objeto json
     */
     @GetMapping("/{sucursalId}/{usuarioId}")
+    @PreAuthorize(
+        "hasRole('ADMIN') or " +
+        "(hasRole('ENCARGADO_SUCURSAL') and @authz.esEncargadoDeSucursal(#sucursalId))"
+    )
     public ResponseEntity<EncargadoSucursalResponseDTO> getById(@PathVariable Long sucursalId, @PathVariable Long usuarioId) {
         return ResponseEntity.ok(encargadoMapper.toResponse(encargadoService.findById(id(sucursalId, usuarioId))));
     }
@@ -80,6 +86,7 @@ public class EncargadoSucursalController {
      * @return        -> devuelve un objeto json
     */
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<EncargadoSucursalResponseDTO> create(@Valid @RequestBody EncargadoSucursalCreateDTO request) {
         EncargadoSucursal created = encargadoService.create(request);
 
@@ -105,6 +112,7 @@ public class EncargadoSucursalController {
      * @return           -> devuelve un objeto json
     */
     @PutMapping("/{sucursalId}/{usuarioId}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<EncargadoSucursalResponseDTO> update(@PathVariable Long sucursalId, @PathVariable Long usuarioId, @Valid @RequestBody EncargadoSucursalUpdateDTO request) {
         return ResponseEntity.ok(encargadoMapper.toResponse(encargadoService.update(id(sucursalId, usuarioId), request)));
     }
@@ -122,6 +130,7 @@ public class EncargadoSucursalController {
      * @return           -> devuelve un objeto json eliminado
     */
     @DeleteMapping("/{sucursalId}/{usuarioId}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> delete(@PathVariable Long sucursalId, @PathVariable Long usuarioId) {
         encargadoService.deleteLogical(id(sucursalId, usuarioId));
         return ResponseEntity.noContent().build();
@@ -139,6 +148,7 @@ public class EncargadoSucursalController {
      * @return -> devuelve un objeto json
     */
     @GetMapping("/estadisticas")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<EstadisticasEncargadoSucursalDTO> getEstadisticas() {
         return ResponseEntity.ok(encargadoService.getEstadisticas());
     }

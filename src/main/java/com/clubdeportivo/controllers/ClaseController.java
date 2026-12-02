@@ -10,6 +10,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -57,6 +58,7 @@ public class ClaseController {
      * @return       -> devuelve una lista json
     */
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO')")
     public ResponseEntity<List<ClaseResponseDTO>> getAll(ClaseFiltro filtro) {
         return ResponseEntity.ok(claseMapper.toResponseList(claseService.search(filtro)));
     }
@@ -68,6 +70,7 @@ public class ClaseController {
      * @return         -> devuelve una lista paginada 
     */
     @GetMapping(params = "page")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO')")
     public ResponseEntity<Page<ClaseResponseDTO>> getPage(ClaseFiltro filtro, @PageableDefault(size = 20, sort = "fechClase", direction = Sort.Direction.DESC) Pageable pageable) {
         return ResponseEntity.ok(claseService.search(filtro, pageable).map(claseMapper::toResponse));
     }
@@ -78,6 +81,10 @@ public class ClaseController {
      * @return   -> devuelve una lista del id 
     */
     @GetMapping("/{id}")
+    @PreAuthorize(
+        "hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or " +
+        "(hasRole('PROFESOR_GRUPO') and @authz.esProfesorDeClase(#id))"
+    )
     public ResponseEntity<ClaseResponseDTO> getById(@PathVariable Long id) {
         return ResponseEntity.ok(claseMapper.toResponse(claseService.findById(id)));
     }
@@ -94,6 +101,10 @@ public class ClaseController {
      * @return        -> devuelve un nuevo objeto json creado
     */
     @PostMapping
+    @PreAuthorize(
+        "hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or " +
+        "(hasRole('PROFESOR_GRUPO') and @authz.esProfesorDeGrupo(#request.grupoId()))"
+    )
     public ResponseEntity<ClaseResponseDTO> create(@Valid @RequestBody ClaseRequestDTO request) {
         Clase created = claseService.create(request);
 
@@ -118,6 +129,10 @@ public class ClaseController {
      * @return        -> devuelve una clase nueva y actualizada.
     */
     @PutMapping("/{id}")
+    @PreAuthorize(
+        "hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or " +
+        "(hasRole('PROFESOR_GRUPO') and @authz.esProfesorDeClase(#id))"
+    )
     public ResponseEntity<ClaseResponseDTO> update(@PathVariable Long id, @Valid @RequestBody ClaseRequestDTO request) {
         return ResponseEntity.ok(claseMapper.toResponse(claseService.update(id, request)));
     }
@@ -129,9 +144,12 @@ public class ClaseController {
      * @return        -> devuelve el estado de la clase
     */
     @PatchMapping("/{id}")
+    @PreAuthorize(
+        "hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or " +
+        "(hasRole('PROFESOR_GRUPO') and @authz.esProfesorDeClase(#id))"
+    )
     public ResponseEntity<ClaseResponseDTO> patch(@PathVariable Long id, @Valid @RequestBody ClasePatchDTO request) {
-        return ResponseEntity.ok(claseMapper.toResponse(
-                claseService.cambiarEstado(id, request.estado())));
+        return ResponseEntity.ok(claseMapper.toResponse(claseService.cambiarEstado(id, request.estado())));
     }
 
     /**
@@ -146,6 +164,10 @@ public class ClaseController {
      * @return   -> devuelve un objeto json
     */
     @DeleteMapping("/{id}")
+    @PreAuthorize(
+        "hasRole('ADMIN') or " +
+        "(hasRole('PROFESOR_GRUPO') and @authz.esProfesorDeClase(#id))"
+    )
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         claseService.deleteLogical(id);
         return ResponseEntity.noContent().build();
@@ -162,6 +184,7 @@ public class ClaseController {
      * @return -> devuelve una lista de reportes de las clases
     */
     @GetMapping("/estadisticas")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO')")
     public ResponseEntity<EstadisticasClaseDTO> getEstadisticas() {
         return ResponseEntity.ok(claseService.getEstadisticas());
     }

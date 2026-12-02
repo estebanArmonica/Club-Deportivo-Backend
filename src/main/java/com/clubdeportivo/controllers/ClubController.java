@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -49,6 +50,7 @@ public class ClubController {
      * @return       -> devuelve un objeto json
     */
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'CAPITAN')")
     public ResponseEntity<List<ClubResponseDTO>> getAll(ClubFiltro filtro) {
         return ResponseEntity.ok(clubMapper.toResponseList(clubService.search(filtro)));
     }
@@ -59,12 +61,14 @@ public class ClubController {
      * @return   -> devuelve un objeto json
     */
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'CAPITAN')")
     public ResponseEntity<ClubResponseDTO> getById(@PathVariable Long id) {
         return ResponseEntity.ok(clubMapper.toResponse(clubService.findById(id)));
     }
 
     /** Lista liviana para combos/selects: solo clubes activos. */
     @GetMapping("/opciones")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'CAPITAN')")
     public ResponseEntity<List<ClubOpcionDTO>> getOpciones() {
         var filtro = new ClubFiltro(true, null, null, null, null, null, null);
         return ResponseEntity.ok(clubMapper.toOpcionesList(clubService.search(filtro)));
@@ -82,6 +86,7 @@ public class ClubController {
      * @return
     */
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ClubResponseDTO> create(@Valid @RequestBody ClubRequestDTO request) {
         Club created = clubService.create(request);
 
@@ -106,6 +111,7 @@ public class ClubController {
      * @return        -> devuelve un objeto json.
     */
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ClubResponseDTO> update(@PathVariable Long id, @Valid @RequestBody ClubRequestDTO request) {
         return ResponseEntity.ok(clubMapper.toResponse(clubService.update(id, request)));
     }
@@ -122,6 +128,7 @@ public class ClubController {
      * @return   -> devuelve un 200 con el objeto eliminado
     */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         clubService.deleteLogical(id);
         return ResponseEntity.noContent().build();
@@ -138,6 +145,7 @@ public class ClubController {
      * @return -> devuelve un objeto json
     */
     @GetMapping("/estadisticas")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<EstadisticasClubDTO> getEstadisticas() {
         return ResponseEntity.ok(clubService.getEstadisticas());
     }

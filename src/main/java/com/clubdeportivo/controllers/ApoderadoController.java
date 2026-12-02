@@ -25,6 +25,7 @@ import org.springframework.data.web.PageableDefault;
 
 import org.springframework.http.ResponseEntity
 ;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -65,7 +66,11 @@ public class ApoderadoController {
      * @param grupoId    -> buscamos por el grupo del alumno
      * @return           -> devuelve un objeto json
     */
-    @GetMapping 
+    @GetMapping
+    @PreAuthorize(
+        "hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or " +
+        "(hasRole('PROFESOR_GRUPO') and #grupoId != null and @authz.esProfesorDeGrupo(#grupoId))"
+    )
     public ResponseEntity<List<ApoderadoResponseDTO>> getAll(
         @RequestParam(required = false) String parentesco,
         @RequestParam(required = false) String contacto,
@@ -103,6 +108,7 @@ public class ApoderadoController {
      * @return         -> devuelve un listado completo con orden por apellido
     */
     @GetMapping(params = "page")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<Page<ApoderadoResponseDTO>> getPage(@PageableDefault(size = 10, sort = "apellido") Pageable pageable) {
         return ResponseEntity.ok(apoderadoService.findAll(pageable).map(apoderadoMapper::toResponse));
     } 
@@ -113,6 +119,7 @@ public class ApoderadoController {
      * @return   -> devuelve a un solo apoderado
     */
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or @authz.esApoderado(#id)")
     public ResponseEntity<ApoderadoResponseDTO> getById(@PathVariable Long id) {
         return ResponseEntity.ok(apoderadoMapper.toResponse(apoderadoService.findByIdWithAlumnos(id)));
     }
@@ -125,6 +132,7 @@ public class ApoderadoController {
      * @return   -> devuelve un objeto json
     */
     @GetMapping("/{id}/cuotas")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or @authz.esApoderado(#id)")
     public ResponseEntity<List<CuotaApoderadoDTO>> getCuotas(@PathVariable Long id) {
         return ResponseEntity.ok(apoderadoService.getDashboardByApoderado(id));
     }
@@ -136,13 +144,14 @@ public class ApoderadoController {
     */
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<ApoderadoResponseDTO> create(@Valid @RequestBody ApoderadoCreateDTO request) {
         Apoderado created = apoderadoService.create(request);
 
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
-                .path("/{id}")
-                .buildAndExpand(created.getId())
-                .toUri();
+            .path("/{id}")
+            .buildAndExpand(created.getId())
+        .toUri();
 
         return ResponseEntity.created(location).body(apoderadoMapper.toResponse(created));
     }
@@ -160,6 +169,7 @@ public class ApoderadoController {
      * @return        -> devuelve un objeto con los datos actualizados del apoderado
     */
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or @authz.esApoderado(#id)")
     public ResponseEntity<ApoderadoResponseDTO> update(@PathVariable Long id, @Valid @RequestBody ApoderadoUpdateDTO request) {
         return ResponseEntity.ok(apoderadoMapper.toResponse(apoderadoService.update(id, request)));
     }
@@ -176,6 +186,7 @@ public class ApoderadoController {
      * @return   -> devuelve un objeto del apoderado borrado
     */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         apoderadoService.deletePhysical(id);
         return ResponseEntity.noContent().build();
@@ -192,6 +203,7 @@ public class ApoderadoController {
      * @return -> devuelve un conteo final 
     */
     @GetMapping("/estadisticas/parentesco")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<List<ParentescoCountDTO>> countByParentesco() {
         return ResponseEntity.ok(apoderadoService.countApoderadosByParentesco());
     }
@@ -201,6 +213,7 @@ public class ApoderadoController {
      * @return -> devuelve un json
     */
     @GetMapping("/estadisticas/top-alumnos")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<List<ApoderadoAlumnosDTO>> topAlumnos() {
         return ResponseEntity.ok(apoderadoService.findApoderadosConMasAlumnos());
     }

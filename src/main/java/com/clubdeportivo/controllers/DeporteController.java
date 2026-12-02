@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -51,6 +52,7 @@ public class DeporteController {
      * @return       -> devuelve un objeto json 
     */
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'APODERADO', 'CAPITAN')")
     public ResponseEntity<List<DeporteResponseDTO>> getAll(DeporteFiltro filtro) {
         return ResponseEntity.ok(deporteMapper.toResponseList(deporteService.search(filtro)));
     }
@@ -61,6 +63,7 @@ public class DeporteController {
      * @return   -> devuelve un objeto json
     */
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'APODERADO', 'CAPITAN')")
     public ResponseEntity<DeporteResponseDTO> getById(@PathVariable Long id) {
         return ResponseEntity.ok(deporteMapper.toResponse(deporteService.findById(id)));
     }
@@ -71,6 +74,7 @@ public class DeporteController {
      * @return            -> devuelve un objeto json 
     */
     @GetMapping("/opciones")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'APODERADO', 'CAPITAN')")
     public ResponseEntity<List<DeporteOpcionDTO>> getOpciones(@RequestParam(defaultValue = "true") boolean soloActivos) {
         var filtro = new DeporteFiltro(soloActivos ? true : null, null);
         return ResponseEntity.ok(deporteMapper.toOpcionesList(deporteService.search(filtro)));
@@ -88,6 +92,7 @@ public class DeporteController {
      * @return        -> devuelve un objeto json con los datos nuevos del deporte.
     */
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<DeporteResponseDTO> create(@Valid @RequestBody DeporteRequestDTO request) {
         Deporte created = deporteService.create(request);
 
@@ -112,6 +117,7 @@ public class DeporteController {
      * @return        -> devuelve un objeto json
     */
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<DeporteResponseDTO> update(@PathVariable Long id, @Valid @RequestBody DeporteRequestDTO request) {
         return ResponseEntity.ok(deporteMapper.toResponse(deporteService.update(id, request)));
     }
@@ -128,6 +134,7 @@ public class DeporteController {
      * @return   -> devuelve un objeto del deporte eliminado.
     */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         deporteService.delete(id);
         return ResponseEntity.noContent().build();
@@ -144,6 +151,7 @@ public class DeporteController {
      * @return -> devuelve un objeto de lista de deportes activos con estadistica de conteos
     */
     @GetMapping("/estadisticas")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<EstadisticasDeporteDTO> getEstadisticas() {
         return ResponseEntity.ok(deporteService.getEstadisticas());
     }

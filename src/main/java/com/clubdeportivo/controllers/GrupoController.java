@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -51,6 +52,7 @@ public class GrupoController {
      * @return       -> devuelve un objeto json
     */
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'APODERADO')")
     public ResponseEntity<List<GrupoResponseDTO>> getAll(GrupoFiltro filtro) {
         return ResponseEntity.ok(grupoMapper.toResponseList(grupoService.search(filtro)));
     }
@@ -61,6 +63,7 @@ public class GrupoController {
      * @return   -> devuelve un objeto json
     */
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'APODERADO')")
     public ResponseEntity<GrupoResponseDTO> getById(@PathVariable Long id) {
         return ResponseEntity.ok(grupoMapper.toResponse(grupoService.findById(id)));
     }
@@ -71,6 +74,7 @@ public class GrupoController {
      * @return   -> devuelve un objeto json
     */
     @GetMapping("/{id}/cupos")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'APODERADO')")
     public ResponseEntity<CuposGrupoDTO> getCupos(@PathVariable Long id) {
         return ResponseEntity.ok(grupoService.getCupos(id));
     }
@@ -82,6 +86,7 @@ public class GrupoController {
      * @return            -> devuelve un objeto json
     */
     @GetMapping("/opciones")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'APODERADO')")
     public ResponseEntity<List<GrupoOpcionDTO>> getOpciones(@RequestParam(required = false) Long categoriaId,@RequestParam(required = false) Long sucursalId) {
         var filtro = new GrupoFiltro(sucursalId, categoriaId, true, null, null, null, null, null, null, null);
         return ResponseEntity.ok(grupoMapper.toOpcionesList(grupoService.search(filtro)));
@@ -99,6 +104,7 @@ public class GrupoController {
      * @return        -> devuelve un objeto json nuevo del grupo
     */
     @PostMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<GrupoResponseDTO> create(@Valid @RequestBody GrupoRequestDTO request) {
         Grupo created = grupoService.create(request);
 
@@ -123,6 +129,10 @@ public class GrupoController {
      * @return        -> devuelve un objeto json
     */
     @PutMapping("/{id}")
+    @PreAuthorize(
+        "hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or " +
+        "(hasRole('PROFESOR_GRUPO') and @authz.esProfesorDeGrupo(#id))"
+    )
     public ResponseEntity<GrupoResponseDTO> update(@PathVariable Long id, @Valid @RequestBody GrupoRequestDTO request) {
         return ResponseEntity.ok(grupoMapper.toResponse(grupoService.update(id, request)));
     }
@@ -139,6 +149,7 @@ public class GrupoController {
      * @return   -> devuelve un objeto json
     */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         grupoService.delete(id);
         return ResponseEntity.noContent().build();
@@ -155,6 +166,7 @@ public class GrupoController {
      * @return -> devuelve un conteo de json de grupos activos
     */
     @GetMapping("/estadisticas")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO')")
     public ResponseEntity<EstadisticasGrupoDTO> getEstadisticas() {
         return ResponseEntity.ok(grupoService.getEstadisticas());
     }

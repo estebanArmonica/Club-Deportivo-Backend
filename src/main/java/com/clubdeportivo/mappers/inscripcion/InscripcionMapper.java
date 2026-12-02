@@ -2,11 +2,14 @@ package com.clubdeportivo.mappers.inscripcion;
 
 import java.util.List;
 
+import org.springframework.stereotype.Component;
+
 import com.clubdeportivo.dtos.inscripcion.InscripcionResponseDTO;
 import com.clubdeportivo.models.Alumno;
 import com.clubdeportivo.models.Grupo;
 import com.clubdeportivo.models.Inscripcion;
 
+@Component
 public class InscripcionMapper {
     public InscripcionResponseDTO toResponse(Inscripcion i) {
         Alumno a = i.getAlumno();

@@ -14,20 +14,18 @@ import com.clubdeportivo.models.Alumno;
 @Repository
 public interface IAlumnoRepository extends JpaRepository<Alumno, Long> {
     /*
-    *  En esté repositorio tenemos consultas básicas para realizar el CRUD correspondiente a ALumnos
-    *  Además se realizan sentencias JPQL usando @Query para logica más tecnica usando JOINS
-    *  También se agrego consultas de estadisticas que nos pueden servir a futuro
+        *  En esté repositorio tenemos consultas básicas para realizar el CRUD correspondiente a ALumnos
+        *  Además se realizan sentencias JPQL usando @Query para logica más tecnica usando JOINS
+        *  También se agrego consultas de estadisticas que nos pueden servir a futuro
     */
 
     // realización de consultas básicas
     Optional<Alumno> findByRut(String rut);
     Boolean existsByRut(String rut);
-    List<Alumno> findByNombreContainingIgnoreCaseOrApellidoContainingIgnoreCase(String nombre, String apellido);
+    
     List<Alumno> findByActivoTrue();
     List<Alumno> findByActivoFalse();
     List<Alumno> findByFechInscripcionBetween(LocalDate fechaInicio, LocalDate fechaFin);
-
-    List<Alumno> findAllByOrderByNombreAsc();
 
     // Query con JOIN a Apoderado
     @Query("SELECT a FROM Alumno a JOIN a.apoderados ap WHERE ap.id = :apoderadoId")
@@ -38,6 +36,18 @@ public interface IAlumnoRepository extends JpaRepository<Alumno, Long> {
 
     @Query("SELECT a FROM Alumno a LEFT JOIN FETCH a.apoderados")
     List<Alumno> findAllWithApoderados();
+
+    // Buscar por nombre o apellido del Usuario asociado al Alumno
+    @Query(
+        "SELECT a FROM Alumno a JOIN a.usuario u " +
+                "WHERE (:nombre IS NOT NULL AND LOWER(u.nombre) LIKE LOWER(CONCAT('%', :nombre, '%'))) " +
+        "OR (:apellido IS NOT NULL AND LOWER(u.apellido) LIKE LOWER(CONCAT('%', :apellido, '%')))"
+    )
+    List<Alumno> findByUsuarioNombreOrApellidoContainingIgnoreCase(@Param("nombre") String nombre, @Param("apellido") String apellido);
+    
+    // Listar todos ordenados por nombre y apellido del Usuario
+    @Query("SELECT a FROM Alumno a JOIN a.usuario u ORDER BY u.nombre ASC, u.apellido ASC")
+    List<Alumno> findAllOrderByUsuarioNombreAsc();
 
     /*
     * Query con JOIN recorrido hasta Inscripcion

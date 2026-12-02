@@ -9,7 +9,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 
 import org.springframework.http.ResponseEntity;
-
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -64,6 +64,12 @@ public class InscripcionController {
      * @return       -> devuelve un objeto json
     */
     @GetMapping
+    @PreAuthorize(
+        "hasRole('ADMIN') or " +
+        "(hasRole('ENCARGADO_SUCURSAL') and #filtro.sucursalId() != null and @authz.esEncargadoDeSucursal(#filtro.sucursalId())) or " +
+        "(hasRole('PROFESOR_GRUPO') and #filtro.grupoId() != null and @authz.esProfesorDeGrupo(#filtro.grupoId())) or " +
+        "(hasRole('APODERADO') and #filtro.alumnoId() != null and @authz.esApoderadoDeAlumno(#filtro.alumnoId()))"
+    )
     public ResponseEntity<List<InscripcionResponseDTO>> getAll(InscripcionFiltro filtro) {
         return ResponseEntity.ok(inscripcionMapper.toResponseList(inscripcionService.search(filtro)));
     }
@@ -75,6 +81,7 @@ public class InscripcionController {
      * @return         -> devuelve un objeto json
     */
     @GetMapping(params = "page")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<Page<InscripcionResponseDTO>> getPage(
             InscripcionFiltro filtro,
             @PageableDefault(size = 20, sort = "fechInscripcion", direction = Sort.Direction.DESC) Pageable pageable) {
@@ -87,6 +94,11 @@ public class InscripcionController {
      * @return   -> devuelve un objeto json
      */
     @GetMapping("/{id}")
+    @PreAuthorize(
+        "hasRole('ADMIN') or " +
+        "@authz.esEncargadoDeInscripcion(#id) or " +
+        "@authz.esApoderadoDeInscripcion(#id)"
+    )
     public ResponseEntity<InscripcionResponseDTO> getById(@PathVariable Long id) {
         return ResponseEntity.ok(inscripcionMapper.toResponse(inscripcionService.findById(id)));
     }
@@ -103,6 +115,10 @@ public class InscripcionController {
      * @return        -> devuelve un objeto json
     */
     @PostMapping
+    @PreAuthorize(
+        "hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or " +
+        "(hasRole('APODERADO') and @authz.esApoderadoDeAlumno(#request.alumnoId()))"
+    )
     public ResponseEntity<InscripcionResponseDTO> create(@Valid @RequestBody InscripcionCreateDTO request) {
         Inscripcion created = inscripcionService.create(request);
 
@@ -127,6 +143,7 @@ public class InscripcionController {
      * @return        -> devuelve un objeto json
     */
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN') or @authz.esEncargadoDeInscripcion(#id)")
     public ResponseEntity<InscripcionResponseDTO> update(@PathVariable Long id, @Valid @RequestBody InscripcionUpdateDTO request) {
         return ResponseEntity.ok(inscripcionMapper.toResponse(inscripcionService.update(id, request)));
     }
@@ -138,6 +155,7 @@ public class InscripcionController {
      * @return        -> devuelve un objeto json
     */
     @PatchMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN') or @authz.esEncargadoDeInscripcion(#id)")
     public ResponseEntity<InscripcionResponseDTO> patch(@PathVariable Long id, @Valid @RequestBody InscripcionPatchDTO request) {
         return ResponseEntity.ok(inscripcionMapper.toResponse(inscripcionService.cambiarEstado(id, request.estado())));
     }
@@ -154,6 +172,7 @@ public class InscripcionController {
      * @return   -> devuelve un objeto json
     */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         inscripcionService.deletePhysical(id);
         return ResponseEntity.noContent().build();
@@ -170,6 +189,7 @@ public class InscripcionController {
      * @return
     */
     @GetMapping("/estadisticas")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<EstadisticasInscripcionDTO> getEstadisticas() {
         return ResponseEntity.ok(inscripcionService.getEstadisticas());
     }

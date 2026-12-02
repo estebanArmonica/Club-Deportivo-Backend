@@ -148,7 +148,7 @@ public class AlumnoServiceImpl implements IAlumnoService {
 
     @Override
     public List<Alumno> findAll() {
-        return alumnoRepository.findAllByOrderByNombreAsc();
+        return alumnoRepository.findAllOrderByUsuarioNombreAsc();
     }
 
     @Override
@@ -173,14 +173,10 @@ public class AlumnoServiceImpl implements IAlumnoService {
 
     @Override
     public List<Alumno> searchByNombreOrApellido(String nombre, String apellido) {
-        if ((nombre == null || nombre.trim().isEmpty()) &&
-                (apellido == null || apellido.trim().isEmpty())) {
-            return findAll();
-        }
-        return alumnoRepository.findByNombreContainingIgnoreCaseOrApellidoContainingIgnoreCase(
-                nombre != null ? nombre : "",
-                apellido != null ? apellido : ""
-        );
+        String nombreFiltro = (nombre != null && !nombre.trim().isEmpty()) ? nombre.trim() : null;
+        String apellidoFiltro = (apellido != null && !apellido.trim().isEmpty()) ? apellido.trim() : null;  
+
+       return alumnoRepository.findByUsuarioNombreOrApellidoContainingIgnoreCase(nombreFiltro, apellidoFiltro);
     }
 
     @Override

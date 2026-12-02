@@ -11,6 +11,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
+import com.clubdeportivo.dtos.pago.CalculoMontoPagoDTO;
 import com.clubdeportivo.dtos.pago.EstadisticasPagoDTO;
 import com.clubdeportivo.dtos.pago.PagoCreateDTO;
 import com.clubdeportivo.dtos.pago.PagoFiltro;
@@ -61,6 +63,12 @@ public class PagoController {
      * @return       -> devuelve un objeto json
     */
     @GetMapping
+    @PreAuthorize(
+        "hasRole('ADMIN') or " +
+        "(hasRole('ENCARGADO_SUCURSAL') and #filtro.sucursalId() != null and @authz.esEncargadoDeSucursal(#filtro.sucursalId())) or " +
+        "(hasRole('APODERADO') and ((#filtro.apoderadoId() != null and @authz.esApoderado(#filtro.apoderadoId())) or " +
+        "(#filtro.alumnoId() != null and @authz.esApoderadoDeAlumno(#filtro.alumnoId()))))"
+    )
     public ResponseEntity<List<PagoResponseDTO>> getAll(PagoFiltro filtro) {
         return ResponseEntity.ok(pagoMapper.toResponseList(pagoService.search(filtro)));
     }
@@ -72,6 +80,7 @@ public class PagoController {
      * @return         -> devuelve un objeto json
     */
     @GetMapping(params = "page")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<Page<PagoResponseDTO>> getPage(PagoFiltro filtro, @PageableDefault(size = 20, sort = "fechPago", direction = Sort.Direction.DESC) Pageable pageable) {
         return ResponseEntity.ok(pagoService.search(filtro, pageable).map(pagoMapper::toResponse));
     }
@@ -82,8 +91,24 @@ public class PagoController {
      * @return   -> devuelve un objeto json
     */
     @GetMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN') or @authz.esEncargadoDePago(#id)")
     public ResponseEntity<PagoResponseDTO> getById(@PathVariable Long id) {
         return ResponseEntity.ok(pagoMapper.toResponse(pagoService.findById(id)));
+    }
+
+    /**
+     * genera un calculo sugerido para realizar pagos de matricula 
+     * @param inscripcionId -> id de la inscripcion
+     * @param apoderadoId   -> id del apoderado
+     * @return              -> devuelve un objeto jsons
+    */
+    @GetMapping("/calcular-monto")
+    @PreAuthorize(
+        "hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or " +
+        "(hasRole('APODERADO') and @authz.esApoderadoDeInscripcion(#inscripcionId))"
+    )
+    public ResponseEntity<CalculoMontoPagoDTO> calcularMonto(@RequestParam Long inscripcionId, @RequestParam(required = false) Long apoderadoId, @RequestParam(defaultValue = "1") Integer cantidadClases) {
+        return ResponseEntity.ok(pagoService.calcularMontoSugerido(inscripcionId, apoderadoId, cantidadClases));
     }
 
     /**
@@ -98,6 +123,10 @@ public class PagoController {
      * @return        -> devuelve un objeto json
     */
     @PostMapping
+    @PreAuthorize(
+        "hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or " +
+        "(hasRole('APODERADO') and @authz.esApoderadoDeAlumno(#request.alumnoId()))"
+    )
     public ResponseEntity<PagoResponseDTO> create(@Valid @RequestBody PagoCreateDTO request) {
         Pago created = pagoService.create(request);
 
@@ -122,6 +151,7 @@ public class PagoController {
      * @return        -> devuelve un objeto json
     */
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN') or @authz.esEncargadoDePago(#id)")
     public ResponseEntity<PagoResponseDTO> update(@PathVariable Long id, @Valid @RequestBody PagoUpdateDTO request) {
         return ResponseEntity.ok(pagoMapper.toResponse(pagoService.update(id, request)));
     }
@@ -133,6 +163,7 @@ public class PagoController {
      * @return        -> devuelve el cambio del estado
     */
     @PatchMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN') or @authz.esEncargadoDePago(#id)")
     public ResponseEntity<PagoResponseDTO> patch(@PathVariable Long id, @Valid @RequestBody PagoPatchDTO request) {
         return ResponseEntity.ok(pagoMapper.toResponse(pagoService.cambiarEstado(id, request.estado())));
     }
@@ -149,6 +180,7 @@ public class PagoController {
      * @return   -> devuelve un objeto json
     */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         pagoService.delete(id);
         return ResponseEntity.noContent().build();
@@ -165,12 +197,14 @@ public class PagoController {
      * @return -> devuelve un objeto json
     */
     @GetMapping("/estadisticas")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<EstadisticasPagoDTO> getEstadisticas() {
         return ResponseEntity.ok(pagoService.getEstadisticas());
     }
 
     /** Recaudación (pagos en estado pagado) agrupada por día. */
     @GetMapping("/resumen-diario")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<List<ResumenDiarioDTO>> getResumenDiario(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta) {
@@ -179,6 +213,7 @@ public class PagoController {
 
     /** Suma de montos en un rango. Por defecto solo cuenta los pagados. */
     @GetMapping("/total")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<TotalPagosDTO> getTotal(
             @RequestParam(defaultValue = "pagado") String estado,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,

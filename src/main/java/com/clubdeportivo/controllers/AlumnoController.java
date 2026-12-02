@@ -21,6 +21,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import com.clubdeportivo.dtos.alumno.AlumnoAsistenciasDTO;
 import com.clubdeportivo.dtos.alumno.AlumnoRequestDTO;
@@ -62,6 +63,11 @@ public class AlumnoController {
      * @return                 -> devuelve un listado de busquedas o general list
     */
     @GetMapping 
+    @PreAuthorize(
+        "hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or " +
+        "(hasRole('PROFESOR_GRUPO') and #grupoId != null and @authz.esProfesorDeGrupo(#grupoId)) or " +
+        "(hasRole('APODERADO') and #apoderadoId != null and @authz.esApoderado(#apoderadoId))"
+    )
     public ResponseEntity<List<AlumnoResponseDTO>> getAll(
             @RequestParam (required = false) Boolean activo,
             @RequestParam(required = false) String nombre,
@@ -108,6 +114,7 @@ public class AlumnoController {
      * @return         -> devuelve una lista paginada de maximo 10/menos/max
     */
     @GetMapping(params = "page")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<Page<AlumnoResponseDTO>> getPage(
             @PageableDefault (size = 10, sort = "nombre") Pageable pageable) {
         return ResponseEntity.ok(alumnoService.findAll(pageable).map(alumnoMapper::toResponse));
@@ -119,6 +126,7 @@ public class AlumnoController {
      * @return   -> devuelve un alumno buscado por su ID
     */
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or @authz.puedeVerAlumno(#id)")
     public ResponseEntity<AlumnoResponseDTO> getById(@PathVariable Long id) {
         return ResponseEntity.ok(alumnoMapper.toResponse(alumnoService.findByIdWithApoderados(id)));
     }
@@ -129,6 +137,7 @@ public class AlumnoController {
      * @return    -> devuelve a un alumno especifico por su rut
     */
     @GetMapping("/rut/{rut}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<AlumnoResponseDTO> getByRut(@PathVariable String rut) {
         return ResponseEntity.ok(alumnoMapper.toResponse(alumnoService.findByRut(rut)));
     }
@@ -143,13 +152,14 @@ public class AlumnoController {
      * @return        -> devuelve una lista completa del nuevo alumno registrado
     */
     @PostMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<AlumnoResponseDTO> create(@Valid @RequestBody AlumnoRequestDTO request) {
         Alumno created = alumnoService.create(request);
 
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
-                .path("/{id}")
-                .buildAndExpand(created.getId())
-                .toUri();
+            .path("/{id}")
+            .buildAndExpand(created.getId())
+        .toUri();
 
         return ResponseEntity.created(location).body(alumnoMapper.toResponse(created));
     }
@@ -165,8 +175,8 @@ public class AlumnoController {
      * @return        -> devuelve al alumno con datos actualizados
     */
     @PutMapping("/{id}")
-    public ResponseEntity<AlumnoResponseDTO> update(@PathVariable Long id,
-                                                    @Valid @RequestBody AlumnoRequestDTO request) {
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
+    public ResponseEntity<AlumnoResponseDTO> update(@PathVariable Long id, @Valid @RequestBody AlumnoRequestDTO request) {
         return ResponseEntity.ok(alumnoMapper.toResponse(alumnoService.update(id, request)));
     }
 
@@ -181,6 +191,7 @@ public class AlumnoController {
      * @return   -> devuelve un objeto dle alumno borrado
     */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         alumnoService.deleteLogical(id);
         return ResponseEntity.noContent().build();
@@ -195,6 +206,7 @@ public class AlumnoController {
      * @return -> devuelve el conteo de alumnos que son con activos
     */
     @GetMapping("/estadisticas/activos")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<Map<String, Long>> countActivos() {
         return ResponseEntity.ok(Map.of("activos", alumnoService.countAlumnosActivos()));
     }
@@ -204,6 +216,7 @@ public class AlumnoController {
      * @return -> devuevle el conteo de alumnos con más asistencias
     */
     @GetMapping("/estadisticas/top-asistencias")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO')")
     public ResponseEntity<List<AlumnoAsistenciasDTO>> topAsistencias() {
         return ResponseEntity.ok(alumnoService.findAlumnosConMasAsistencias());
     }

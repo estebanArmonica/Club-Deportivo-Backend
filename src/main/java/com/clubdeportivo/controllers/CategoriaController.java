@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -55,6 +56,7 @@ public class CategoriaController {
      * @return          -> devuelve un objeto json
     */
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'APODERADO')")
     public ResponseEntity<List<CategoriaResponseDTO>> getAll(
             @RequestParam(required = false) Long deporteId,
             @RequestParam(required = false) Boolean activo,
@@ -71,6 +73,7 @@ public class CategoriaController {
      * @return   -> devuelve un objeto json
     */
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'APODERADO')")
     public ResponseEntity<CategoriaResponseDTO> getById(@PathVariable Long id) {
         return ResponseEntity.ok(categoriaMapper.toResponse(categoriaService.findById(id)));
     }
@@ -81,6 +84,7 @@ public class CategoriaController {
      * @return          -> deuvelve un objeto json
     */
     @GetMapping("/opciones")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'APODERADO')")
     public ResponseEntity<List<CategoriaOpcionDTO>> getOpciones(@RequestParam(required = false) Long deporteId) {
         var filtro = new CategoriaFiltro(deporteId, true, null, null);
         return ResponseEntity.ok(categoriaMapper.toOpcionesList(categoriaService.search(filtro)));
@@ -98,6 +102,7 @@ public class CategoriaController {
      * @return        -> devuelve un objeto json
     */
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<CategoriaResponseDTO> create(@Valid @RequestBody CategoriaRequestDTO request) {
         Categoria created = categoriaService.create(request);
 
@@ -122,6 +127,7 @@ public class CategoriaController {
      * @return        -> devuelve un objeto json actualizado
     */
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<CategoriaResponseDTO> update(@PathVariable Long id, @Valid @RequestBody CategoriaRequestDTO request) {
         return ResponseEntity.ok(categoriaMapper.toResponse(categoriaService.update(id, request)));
     }
@@ -140,6 +146,7 @@ public class CategoriaController {
      * @exception 409 -> devuelve un 409
     */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         categoriaService.deleteLogical(id);
         return ResponseEntity.noContent().build();
@@ -156,6 +163,7 @@ public class CategoriaController {
      * @return -> devuelve un objeto json
     */
     @GetMapping("/estadisticas")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<EstadisticasCategoriaDTO> getEstadisticas() {
         return ResponseEntity.ok(categoriaService.getEstadisticas());
     }

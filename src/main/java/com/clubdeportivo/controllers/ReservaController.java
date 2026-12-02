@@ -11,6 +11,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -60,6 +61,11 @@ public class ReservaController {
      * @return       -> devuelve un objeto json
     */
     @GetMapping
+    @PreAuthorize(
+        "hasRole('ADMIN') or " +
+        "(hasRole('ENCARGADO_SUCURSAL') and #filtro.sucursalId() != null and @authz.esEncargadoDeSucursal(#filtro.sucursalId())) or " +
+        "(hasRole('CAPITAN') and #filtro.equipoId() != null and @authz.esCapitanDeEquipo(#filtro.equipoId()))"
+    )
     public ResponseEntity<List<ReservaResponseDTO>> getAll(ReservaFiltro filtro) {
         return ResponseEntity.ok(reservaMapper.toResponseList(reservaService.search(filtro)));
     }
@@ -71,6 +77,7 @@ public class ReservaController {
      * @return         -> devuelve un objeto json
     */
     @GetMapping(params = "page")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<Page<ReservaResponseDTO>> getPage(
             ReservaFiltro filtro,
             @PageableDefault(size = 20, sort = "fechReserva", direction = Sort.Direction.DESC) Pageable pageable) {
@@ -83,6 +90,7 @@ public class ReservaController {
      * @return   -> devuelve un objeto json
     */
     @GetMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN') or @authz.esEncargadoDeReserva(#id) or @authz.esCapitanDeReserva(#id)")
     public ResponseEntity<ReservaResponseDTO> getById(@PathVariable Long id) {
         return ResponseEntity.ok(reservaMapper.toResponse(reservaService.findById(id)));
     }
@@ -96,6 +104,7 @@ public class ReservaController {
      * @return           -> devuelve un objeto json
     */
     @GetMapping("/disponibilidad")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'CAPITAN', 'PROFESOR_GRUPO')")
     public ResponseEntity<DisponibilidadDTO> getDisponibilidad(
             @RequestParam Long canchaId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha,
@@ -116,6 +125,10 @@ public class ReservaController {
      * @return        -> devuelve un objeto json
     */
     @PostMapping
+    @PreAuthorize(
+        "hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or " +
+        "(hasRole('CAPITAN') and @authz.esCapitanDeEquipo(#request.equipoId()))"
+    )
     public ResponseEntity<ReservaResponseDTO> create(@Valid @RequestBody ReservaCreateDTO request) {
         Reserva created = reservaService.create(request);
 
@@ -140,6 +153,10 @@ public class ReservaController {
      * @return        -> devuelve un objeto json
     */
     @PutMapping("/{id}")
+    @PreAuthorize(
+        "hasRole('ADMIN') or @authz.esEncargadoDeReserva(#id) or " +
+        "(hasRole('CAPITAN') and @authz.esCapitanDeReserva(#id) and @authz.esCapitanDeEquipo(#request.equipoId()))"
+    )
     public ResponseEntity<ReservaResponseDTO> update(@PathVariable Long id, @Valid @RequestBody ReservaUpdateDTO request) {
         return ResponseEntity.ok(reservaMapper.toResponse(reservaService.update(id, request)));
     }
@@ -151,6 +168,7 @@ public class ReservaController {
      * @return        -> devuelve un objeto json
     */
     @PatchMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN') or @authz.esEncargadoDeReserva(#id)")
     public ResponseEntity<ReservaResponseDTO> patch(@PathVariable Long id, @Valid @RequestBody ReservaPatchDTO request) {
         return ResponseEntity.ok(reservaMapper.toResponse(reservaService.cambiarEstado(id, request.estado())));
     }
@@ -167,6 +185,7 @@ public class ReservaController {
      * @return   -> devuelve un objeto json
      */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN') or @authz.esEncargadoDeReserva(#id)")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         reservaService.delete(id);
         return ResponseEntity.noContent().build();
@@ -183,6 +202,7 @@ public class ReservaController {
      * @return -> devuelve un conteo de reservas
     */
     @GetMapping("/estadisticas")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<EstadisticasReservaDTO> getEstadisticas() {
         return ResponseEntity.ok(reservaService.getEstadisticas());
     }

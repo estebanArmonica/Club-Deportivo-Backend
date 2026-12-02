@@ -1,5 +1,6 @@
 package com.clubdeportivo.repositories;
 
+import com.clubdeportivo.models.Inscripcion;
 import com.clubdeportivo.models.Pago;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -107,8 +108,20 @@ public interface IPagoRepository extends JpaRepository<Pago, Long>, JpaSpecifica
     /**
      * Buscar pagos por estado, método de pago y rango de fechas
      */
-    List<Pago> findByEstadoAndMetodoPagoAndFechPagoBetween(String estado, String metodoPago,
-                                                           LocalDate fechaInicio, LocalDate fechaFin);
+    List<Pago> findByEstadoAndMetodoPagoAndFechPagoBetween(String estado, String metodoPago, LocalDate fechaInicio, LocalDate fechaFin);
+
+    /**
+     * busca un apoderado para mostrar el resultado de pagos pendientes
+    */
+    @Query("SELECT i FROM Inscripcion i " +
+       "JOIN i.alumno a " +
+       "JOIN a.apoderados ap " +
+       "WHERE ap.id = :apoderadoId AND LOWER(i.estado) = 'activa'")
+    List<Inscripcion> findInscripcionesActivasByApoderado(@Param("apoderadoId") Long apoderadoId);      
+    
+    @Query("SELECT COUNT(p) > 0 FROM Pago p " +
+       "WHERE p.inscripcion.id = :inscripcionId AND LOWER(p.estado) = 'pendiente'")
+    boolean existsPagoPendienteByInscripcionId(@Param("inscripcionId") Long inscripcionId);
 
     // ============================================================
     // BÚSQUEDAS ORDENADAS

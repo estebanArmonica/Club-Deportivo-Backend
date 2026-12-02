@@ -24,6 +24,7 @@ import com.clubdeportivo.repositories.IEquipoRepository;
 import com.clubdeportivo.repositories.IGrupoRepository;
 import com.clubdeportivo.repositories.IUsuarioRepository;
 import com.clubdeportivo.services.equipo.IEquipoService;
+import com.clubdeportivo.utils.RoleNames;
 
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
@@ -54,8 +55,12 @@ public class EquipoServiceImpl implements IEquipoService {
     }
 
     private Usuario resolverUsuario(Long usuarioId) {
-        Usuario u = usuarioRepository.findById(usuarioId)
-                .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado con ID: " + usuarioId));
+        Usuario u = usuarioRepository.findById(usuarioId).orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado con ID: " + usuarioId));
+        
+        if(!RoleNames.tiene(u, "CAPITAN")){
+            throw new BusinessRuleException("El usuario no tiene rol de capitán");
+        }
+
         if (!Boolean.TRUE.equals(u.getIsActive())) {
             throw new BusinessRuleException("No se puede asignar un capitán inactivo al equipo");
         }

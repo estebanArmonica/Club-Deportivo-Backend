@@ -27,6 +27,7 @@ import com.clubdeportivo.repositories.IEncargadoSucursalRepository;
 import com.clubdeportivo.repositories.ISucursalRepository;
 import com.clubdeportivo.repositories.IUsuarioRepository;
 import com.clubdeportivo.services.encargadosucursal.IEncargadoSucursalService;
+import com.clubdeportivo.utils.RoleNames;
 
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
@@ -47,8 +48,12 @@ public class EncargadoSucursalServiceImpl implements IEncargadoSucursalService {
 
     // ---------------- Helpers privados ----------------
     private Usuario resolverUsuario(Long usuarioId) {
-        Usuario u = usuarioRepository.findById(usuarioId)
-                .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado con ID: " + usuarioId));
+        Usuario u = usuarioRepository.findById(usuarioId).orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado con ID: " + usuarioId));
+        
+        if(!RoleNames.tiene(u, "ENCARGADO_SUCURSAL")) {
+            throw new BusinessRuleException("El usuario no tiene el rol de encargado");
+        }
+        
         if (!Boolean.TRUE.equals(u.getIsActive())) {
             throw new BusinessRuleException("No se puede asignar un usuario inactivo como encargado");
         }

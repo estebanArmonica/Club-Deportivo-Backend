@@ -1,7 +1,5 @@
 package com.clubdeportivo.services.auth.utils;
 
-import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 
@@ -99,11 +97,10 @@ public class AuthServiceImpl implements IAuthService {
         List<String> roles = RoleNames.authorities(u.getRoles());
 
         // Mismos argumentos que ya usabas con generateToken(String, String, List<String>)
-        String access = jwtGenerador.generateToken(u.getEmail(), u.getEmail(), roles);
+        String access = jwtGenerador.generateAccessToken(u.getEmail(), u.getEmail(), roles);
         String refresh = refreshTokenService.crear(u);
 
-        long expiresIn = Duration.between(
-                Instant.now(), jwtGenerador.getExpirationDateFromToken(access).toInstant()).getSeconds();
+        long expiresIn = jwtGenerador.getAccessTtlSeconds();
 
         return new AuthResponseDTO(access, refresh, "Bearer", expiresIn,
                 u.getNombre() + " " + u.getApellido(), u.getEmail(), roles);

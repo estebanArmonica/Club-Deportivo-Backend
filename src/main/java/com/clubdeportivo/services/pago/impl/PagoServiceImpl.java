@@ -1,5 +1,7 @@
 package com.clubdeportivo.services.pago.impl;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -16,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.clubdeportivo.dtos.common.ConteoDTO;
 import com.clubdeportivo.dtos.common.ConteoMesDTO;
+import com.clubdeportivo.dtos.pago.CalculoMontoPagoDTO;
 import com.clubdeportivo.dtos.pago.EstadisticasPagoDTO;
 import com.clubdeportivo.dtos.pago.PagoCreateDTO;
 import com.clubdeportivo.dtos.pago.PagoFiltro;
@@ -25,6 +28,7 @@ import com.clubdeportivo.dtos.pago.TotalPagosDTO;
 import com.clubdeportivo.errors.BusinessRuleException;
 import com.clubdeportivo.errors.ConflictException;
 import com.clubdeportivo.errors.ResourceNotFoundException;
+import com.clubdeportivo.models.Apoderado;
 import com.clubdeportivo.models.Inscripcion;
 import com.clubdeportivo.models.Pago;
 import com.clubdeportivo.repositories.IAsistenciaRepository;
@@ -63,6 +67,11 @@ public class PagoServiceImpl implements IPagoService {
     // ---------------- Helpers privados ----------------
     private String normalizarEstado(String estado) {
         String e = estado.trim().toLowerCase();
+
+        if(estado == null || estado.isBlank()){
+            throw new BusinessRuleException("El estado no puede estar vacío");
+        }
+
         if (!TRANSICIONES.containsKey(e)) {
             throw new BusinessRuleException(
                     "Estado no válido. Debe ser: pendiente, pagado, cancelado o reembolsado");
@@ -80,9 +89,29 @@ public class PagoServiceImpl implements IPagoService {
     @Override
     public Pago create(PagoCreateDTO req) {
         Inscripcion inscripcion = inscripcionRepository.findById(req.inscripcionId())
-        .orElseThrow(() -> new ResourceNotFoundException("Inscripción no encontrada con ID: " + req.inscripcionId()));
+            .orElseThrow(() -> new ResourceNotFoundException("Inscripción no encontrada con ID: " + req.inscripcionId()));
+
+        if ("cancelada".equalsIgnoreCase(inscripcion.getEstado()) || "inactiva".equalsIgnoreCase(inscripcion.getEstado())) {
+            throw new BusinessRuleException("No se puede registrar un pago para una inscripción " + inscripcion.getEstado());
+        }
 
         String estado = req.estado() != null ? normalizarEstado(req.estado()) : PENDIENTE;
+        
+        if (PENDIENTE.equals(estado) && pagoRepository.existsPagoPendienteByInscripcionId(inscripcion.getId())) {
+            throw new ConflictException("Ya existe un pago pendiente para esta inscripción; actualícelo en lugar de crear otro");
+        }
+
+        // cotiza la tarifa sugerida para 1 clase 
+        CalculoMontoPagoDTO calculo = calcularMontoSugerido(inscripcion.getId(), null, 1);
+        String obs = req.observaciones() != null ? req.observaciones().trim() : "";
+        
+        if (req.monto() != calculo.montoFinal() && obs.isBlank()) {
+            throw new BusinessRuleException(
+                "El monto ingresado (" + req.monto() + ") difiere del sugerido (" + calculo.montoFinal()
+                + " - " + calculo.detalleRegla() + "). Debe indicar el motivo en observaciones"
+            );
+        }
+
         LocalDate fecha = req.fechPago() != null ? req.fechPago() : LocalDate.now(ZONA);
 
         Pago pago = Pago.builder()
@@ -91,7 +120,7 @@ public class PagoServiceImpl implements IPagoService {
             .fechPago(fecha)
             .metodoPago(req.metodoPago().trim())
             .estado(estado)
-            .observaciones(req.observaciones() != null ? req.observaciones() : "")
+            .observaciones(obs.isBlank() ? calculo.detalleRegla() : obs)
         .build();
 
         return pagoRepository.save(pago);
@@ -261,9 +290,82 @@ public class PagoServiceImpl implements IPagoService {
                 normalizarEstado(estado), desde, hasta));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public CalculoMontoPagoDTO calcularMontoSugerido(Long inscripcionId, Long apoderadoId, Integer cantidadClases) {
+        int clases = (cantidadClases != null && cantidadClases > 0) ? cantidadClases : 1;
+
+        Inscripcion inscripcion = inscripcionRepository.findById(inscripcionId).orElseThrow(() -> new ResourceNotFoundException("Inscripción no encontrada con ID: " + inscripcionId));
+
+        Apoderado apoderado = resolverApoderado(inscripcion, apoderadoId);
+        List<Inscripcion> activas = inscripcionRepository.findInscripcionesActivasByApoderadoId(apoderado.getId());
+
+        // Contar inscripciones activas (cargas) del apoderado
+        long totalCargas = activas.stream().map(Inscripcion::getId).distinct().count();
+        if (activas.stream().noneMatch(i -> i.getId().equals(inscripcion.getId()))) {
+            totalCargas++;
+        }
+
+        Long deporteActualId = inscripcion.getGrupo().getCate().getDeporte().getId();
+        boolean comparteDeporte = activas.stream()
+            .filter(i -> !i.getId().equals(inscripcion.getId()))
+        .anyMatch(i -> i.getGrupo().getCate().getDeporte().getId().equals(deporteActualId));
+
+        BigDecimal precioClase = inscripcion.getGrupo().getPrecioPorClase();
+        int precioUnitario = precioClase.setScale(0, RoundingMode.HALF_UP).intValue();
+        int montoBase = precioClase.multiply(BigDecimal.valueOf(clases))
+            .setScale(0, RoundingMode.HALF_UP)
+        .intValue();
+
+        // Ajusta estos porcentajes según la política comercial del club
+        int descuentoPct = 0;
+        String detalle = "Tarifa estándar (1 carga)";
+
+        if (totalCargas >= 2 && comparteDeporte) {
+            descuentoPct = 20;
+            detalle = "Descuento 20% por " + totalCargas + " cargas en el mismo deporte ("
+                    + inscripcion.getGrupo().getCate().getDeporte().getNombre() + ")";
+        } else if (totalCargas >= 2) {
+            descuentoPct = 10;
+            detalle = "Descuento 10% por " + totalCargas + " cargas activas en distintos deportes";
+        }
+
+        int montoFinal = BigDecimal.valueOf(montoBase)
+            .multiply(BigDecimal.valueOf(100 - descuentoPct))
+            .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP)
+        .intValue();
+
+        return new CalculoMontoPagoDTO(
+            inscripcion.getId(),
+            apoderado.getId(),
+            precioUnitario,
+            clases,
+            montoBase,
+            (int) totalCargas,
+            comparteDeporte,
+            descuentoPct,
+            montoFinal,
+            detalle
+        );
+    }
+
     private List<ConteoDTO> toConteos(List<Object[]> filas) {
         return filas.stream()
-                .map(r -> new ConteoDTO(String.valueOf(r[0]), ((Number) r[1]).longValue()))
-                .toList();
+            .map(r -> new ConteoDTO(String.valueOf(r[0]), ((Number) r[1]).longValue()))
+        .toList();
+    }
+
+    private Apoderado resolverApoderado(Inscripcion inscripcion, Long apoderadoId) {
+        var apoderados = inscripcion.getAlumno().getApoderados();
+        if (apoderados == null || apoderados.isEmpty()) {
+            throw new BusinessRuleException("El alumno no tiene un apoderado asociado para calcular tarifas");
+        }
+        if (apoderadoId != null) {
+            return apoderados.stream()
+                    .filter(ap -> ap.getId().equals(apoderadoId))
+                    .findFirst()
+                    .orElseThrow(() -> new BusinessRuleException("El apoderado indicado no corresponde al alumno de esta inscripción"));
+        }
+        return apoderados.iterator().next();
     }
 }

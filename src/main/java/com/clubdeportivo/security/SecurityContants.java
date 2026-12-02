@@ -8,29 +8,26 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import io.jsonwebtoken.security.Keys;
-import jakarta.annotation.PostConstruct;
 import lombok.Getter;
 
 @Component
-@Getter
 public class SecurityContants {
-    @Value("${JWT_EXPIRATION}")
-    private long jwtExpiration;
 
-    @Value("${JWT_REFRESH_EXPIRATION}")
-    private long jwtRefreshExpiration;
+    @Getter
+    private final long jwtExpiration;
+    private final SecretKey signingKey;
 
-    @Value("${JWT_FIRMA}")
-    private String jwtSecret;
+    public SecurityContants(@Value("${JWT_EXPIRATION}") long jwtExpiration, @Value("${JWT_FIRMA}") String secret) {
+        byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
+        if(bytes.length < 32) {
+            throw new IllegalStateException("JWT_FIRMA debe tener al menos 32 bytes");
+        }
 
-    private SecretKey signingKey;
-
-    @PostConstruct
-    public void init() {
-        this.signingKey = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
+        this.jwtExpiration = jwtExpiration;
+        this.signingKey    = Keys.hmacShaKeyFor(bytes);
     }
 
-    public SecretKey getJwtSigningKey() {
+    public SecretKey getJwtSigningKey(){
         return signingKey;
     }
 }

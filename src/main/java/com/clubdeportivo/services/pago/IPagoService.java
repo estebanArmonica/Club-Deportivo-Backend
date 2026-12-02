@@ -1,5 +1,6 @@
 package com.clubdeportivo.services.pago;
 
+import com.clubdeportivo.dtos.pago.CalculoMontoPagoDTO;
 import com.clubdeportivo.dtos.pago.EstadisticasPagoDTO;
 import com.clubdeportivo.dtos.pago.PagoCreateDTO;
 import com.clubdeportivo.dtos.pago.PagoFiltro;
@@ -27,4 +28,6 @@ public interface IPagoService {
     EstadisticasPagoDTO getEstadisticas();
     List<ResumenDiarioDTO> getResumenDiario(LocalDate desde, LocalDate hasta);
     TotalPagosDTO getTotal(String estado, LocalDate desde, LocalDate hasta);
+
+    CalculoMontoPagoDTO calcularMontoSugerido(Long inscripcionId, Long apoderadoId, Integer cantidadClases);
 }

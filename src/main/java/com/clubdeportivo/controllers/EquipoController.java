@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -52,6 +53,7 @@ public class EquipoController {
      * @return       -> devuelve un objeto json
     */
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'CAPITAN')")
     public ResponseEntity<List<EquipoResponseDTO>> getAll(EquipoFiltro filtro) {
         return ResponseEntity.ok(equipoMapper.toResponseList(equipoService.search(filtro)));
     }
@@ -62,6 +64,7 @@ public class EquipoController {
      * @return   -> devuelve un objeto json
     */
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'CAPITAN')")
     public ResponseEntity<EquipoResponseDTO> getById(@PathVariable Long id) {
         return ResponseEntity.ok(equipoMapper.toResponse(equipoService.findById(id)));
     }
@@ -73,6 +76,7 @@ public class EquipoController {
      * @return          -> devuelve un objeto json
     */
     @GetMapping("/opciones")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'CAPITAN')")
     public ResponseEntity<List<EquipoOpcionDTO>> getOpciones(@RequestParam(required = false) Long grupoId, @RequestParam(required = false) Long capitanId) {
         var filtro = new EquipoFiltro(grupoId, null, null, capitanId, true, null);
         return ResponseEntity.ok(equipoMapper.toOpcionesList(equipoService.search(filtro)));
@@ -90,6 +94,7 @@ public class EquipoController {
      * @return        -> devuelve un objeto json
     */
     @PostMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<EquipoResponseDTO> create(@Valid @RequestBody EquipoRequestDTO request) {
         Equipo created = equipoService.create(request);
 
@@ -114,6 +119,10 @@ public class EquipoController {
      * @return        -> devuelve un objeto json
     */
     @PutMapping("/{id}")
+    @PreAuthorize(
+        "hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or " +
+        "(hasRole('CAPITAN') and @authz.esCapitanDeEquipo(#id))"
+    )
     public ResponseEntity<EquipoResponseDTO> update(@PathVariable Long id, @Valid @RequestBody EquipoRequestDTO request) {
         return ResponseEntity.ok(equipoMapper.toResponse(equipoService.update(id, request)));
     }
@@ -125,6 +134,7 @@ public class EquipoController {
      * @return        -> devuelve un objeto json
     */
     @PatchMapping("/{id}/capitan")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<EquipoResponseDTO> asignarCapitan(@PathVariable Long id, @Valid @RequestBody EquipoCapitanDTO request) {
         return ResponseEntity.ok(equipoMapper.toResponse(equipoService.asignarCapitan(id, request.capitanId())));
     }
@@ -141,6 +151,7 @@ public class EquipoController {
      * @return   -> devuelve un objeto json
     */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         equipoService.deleteLogical(id);
         return ResponseEntity.noContent().build();
@@ -157,6 +168,7 @@ public class EquipoController {
      * @return -> devuelve un objeto json
     */
     @GetMapping("/estadisticas")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<EstadisticasEquipoDTO> getEstadisticas() {
         return ResponseEntity.ok(equipoService.getEstadisticas());
     }

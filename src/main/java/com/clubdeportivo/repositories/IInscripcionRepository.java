@@ -66,6 +66,15 @@ public interface IInscripcionRepository extends JpaRepository<Inscripcion, Long>
      */
     List<Inscripcion> findByFechFinAfter(LocalDate fecha);
 
+    @Query("SELECT DISTINCT i FROM Inscripcion i " +
+       "JOIN FETCH i.grupo g " +
+       "JOIN FETCH g.cate c " +
+       "JOIN FETCH c.deporte d " +
+       "JOIN i.alumno a " +
+       "JOIN a.apoderados ap " +
+       "WHERE ap.id = :apoderadoId AND LOWER(i.estado) = 'activa'")
+    List<Inscripcion> findInscripcionesActivasByApoderadoId(@Param("apoderadoId") Long apoderadoId);
+
 
     // ============================================================
     // BÚSQUEDAS POR ALUMNO
@@ -98,13 +107,13 @@ public interface IInscripcionRepository extends JpaRepository<Inscripcion, Long>
     /**
      * Buscar inscripciones por nombre de alumno
      */
-    @Query("SELECT i FROM Inscripcion i WHERE i.alumno.nombre = :nombre")
+    @Query("SELECT i FROM Inscripcion i WHERE i.alumno.usuario.nombre = :nombre")
     List<Inscripcion> findByAlumnoNombre(@Param("nombre") String nombre);
 
     /**
      * Buscar inscripciones por apellido de alumno
      */
-    @Query("SELECT i FROM Inscripcion i WHERE i.alumno.apellido = :apellido")
+    @Query("SELECT i FROM Inscripcion i WHERE i.alumno.usuario.apellido = :apellido")
     List<Inscripcion> findByAlumnoApellido(@Param("apellido") String apellido);
 
     // ============================================================
@@ -404,12 +413,14 @@ public interface IInscripcionRepository extends JpaRepository<Inscripcion, Long>
     /**
      * Obtener inscripciones con detalles para reportes
      */
-    @Query("SELECT i.id, i.fechInscripcion, i.fechInicio, i.fechFin, i.estado, " +
-            "CONCAT(i.alumno.nombre, ' ', i.alumno.apellido) AS alumno, " +
-            "i.grupo.nombre AS grupo " +
-            "FROM Inscripcion i " +
-            "WHERE i.estado = :estado " +
-            "ORDER BY i.fechInscripcion DESC")
+    @Query(
+        "SELECT i.id, i.fechInscripcion, i.fechInicio, i.fechFin, i.estado, " +
+        "CONCAT(i.alumno.usuario.nombre, ' ', i.alumno.usuario.apellido) AS alumno, " +
+        "i.grupo.nombre AS grupo " +
+        "FROM Inscripcion i " +
+        "WHERE i.estado = :estado " +
+        "ORDER BY i.fechInscripcion DESC"
+    )
     List<Object[]> findReporteByEstado(@Param("estado") String estado);
 
     /**

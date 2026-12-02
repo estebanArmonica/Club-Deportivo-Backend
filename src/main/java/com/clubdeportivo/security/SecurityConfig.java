@@ -1,6 +1,6 @@
 package com.clubdeportivo.security;
 
-import java.util.Arrays;
+import java.util.List;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,56 +19,47 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import org.springframework.beans.factory.annotation.Value;
+
 import lombok.RequiredArgsConstructor;
 
 @Configuration
 @EnableWebSecurity
-@EnableMethodSecurity(prePostEnabled = true, securedEnabled = true, jsr250Enabled = true)
+@EnableMethodSecurity
 @RequiredArgsConstructor
 public class SecurityConfig {
     
-    private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoin;
-    private final JwtAuthenticationFilter jwtAuthenticationFilter;
-    private final SqlInjectionFilter sqlInjectionFilter;
+    private final JwtAuthenticationEntryPoint entryPoint;
+    private final JwtAccessDeniedHandler accessDeniedHandler;
+    private final JwtAuthenticationFilter jwtFilter;
+
+    @Value("${app.cors.allowed-origins}")
+    private List<String> allowedOrigins;
+
+    @Value("${app.swagger.public}")
+    private boolean swaggerPublic;
 
     @Bean
-    public AuthenticationManager authenticationManager(AuthenticationConfiguration authenticationConfiguration) throws Exception {
-        return authenticationConfiguration.getAuthenticationManager();
+    public AuthenticationManager authenticationManager(AuthenticationConfiguration config) throws Exception {
+        return config.getAuthenticationManager();
     }
 
     @Bean
-    public PasswordEncoder passwordEncoder(){
+    public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
     }
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
-        CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(Arrays.asList(
-            "http://localhost:5173",
-            "https://*.run.app",
-            "app://"
-        ));
-        configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
-        configuration.setAllowedHeaders(Arrays.asList(
-            "Authorization",
-            "Content-Type",
-            "Refresh-Token",
-            "X-Requested-With",
-            "Accept",
-            "Origin",
-            "Access-Control-Request-Method",
-            "Access-Control-Request-Headers"
-        ));
-        configuration.setExposedHeaders(Arrays.asList(
-            "Authorization",
-            "Refresh-Token"
-        ));
-        configuration.setAllowCredentials(true);
-        configuration.setMaxAge(3600L);
-        
+        CorsConfiguration c = new CorsConfiguration();
+        c.setAllowedOrigins(allowedOrigins);
+        c.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        c.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
+        c.setAllowCredentials(false);
+        c.setMaxAge(3600L);
+
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/**", configuration);
+        source.registerCorsConfiguration("/**", c);
         return source;
     }
 
@@ -77,58 +68,21 @@ public class SecurityConfig {
         http
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(AbstractHttpConfigurer::disable)
-            .exceptionHandling(exceptionHandling -> 
-                exceptionHandling.authenticationEntryPoint(jwtAuthenticationEntryPoin)
+            .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .exceptionHandling(e -> e
+                .authenticationEntryPoint(entryPoint)
+                .accessDeniedHandler(accessDeniedHandler)
             )
-            .sessionManagement(sessionManagement -> 
-                sessionManagement.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
-            )
-            .authorizeHttpRequests(authorize -> 
-                authorize
-                        // Swagger UI endpoints
-                        .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-ui.html").permitAll()
-                        // permisos de authenticaciones
-                        .requestMatchers("/api/v1/auth/**").permitAll()
-                        // permisos de deportes
-                        .requestMatchers("/api/v1/deportes/**").permitAll()
-                        // permiso de categoria
-                         .requestMatchers("/api/v1/categorias/**").permitAll()
-                        // permisos de grupos
-                        .requestMatchers("/api/v1/grupos/**").permitAll()
-                        // permisos de sucursales
-                        .requestMatchers("/api/v1/sucursales/**").permitAll()
-                        // permisos de cancha
-                        .requestMatchers("/api/v1/cancha/**").permitAll()
-                        // permisos de equipo
-                        .requestMatchers("/api/v1/equipos/**").permitAll()
-                        // permisos de reserva
-                        .requestMatchers("/api/v1/reservas").permitAll()
-                        // permisos de inscripcion
-                        .requestMatchers("/api/v1/inscripciones/**").permitAll()
-                        // permisos de alumnos
-                        .requestMatchers("/api/v1/alumnos/**").permitAll()
-                        // permisos de apoderado
-                        .requestMatchers("/api/v1/apoderados/**").permitAll()
-                        // permisos de asistencia
-                        .requestMatchers("/api/v1/asistencia/**").permitAll()
-                        // permisos de clases
-                        .requestMatchers("/api/v1/clases/**").permitAll()
-                        // permisos de club
-                        .requestMatchers("/api/v1/clubes/**").permitAll()
-                        // permisos de encargado sucursal
-                        .requestMatchers("/api/v1/encargado-sucursal/**").permitAll()
-                        // permisos de pagos
-                        .requestMatchers("/api/v1/pagos/**").permitAll()
-                        // permisos de profesor grupo
-                        .requestMatchers("/api/v1/profesor-grupos/**").permitAll()
-                        // permisos de usuarios
-                        .requestMatchers("/api/v1/usuarios/**").permitAll()
-
-                        // All other requests need authentication
-                        .anyRequest().authenticated()
-            )
-            .addFilterBefore(sqlInjectionFilter, UsernamePasswordAuthenticationFilter.class)
-            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+            .authorizeHttpRequests(a -> {
+                a.requestMatchers("/api/v1/auth/**").permitAll();
+                a.requestMatchers("/error").permitAll();
+                a.requestMatchers("/actuator/health").permitAll();
+                if (swaggerPublic) {
+                    a.requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-ui.html").permitAll();
+                }
+                a.anyRequest().authenticated();
+            })
+            .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
         
         return http.build();
     }

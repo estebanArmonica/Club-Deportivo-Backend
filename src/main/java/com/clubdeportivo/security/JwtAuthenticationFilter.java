@@ -2,12 +2,12 @@ package com.clubdeportivo.security;
 
 import java.io.IOException;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
-import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import jakarta.servlet.FilterChain;
@@ -21,47 +21,34 @@ import lombok.extern.slf4j.Slf4j;
 @Component
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
-    
-    private final JwtGenerador jwtGenerator;
-    private final CustomUserDetailsService customUserDetailsService;
 
+    private final JwtGenerador jwtGenerador;
+    private final CustomUserDetailsService userDetailsService;
+    
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
-        try {
-            String jwt = getJwtFromRequest(request);
-            
-            if (StringUtils.hasText(jwt) && jwtGenerator.validateToken(jwt)) {
-                // Check if it's an access token, not refresh token
-                if (!jwtGenerator.isRefreshToken(jwt)) {
-                    String username = jwtGenerator.getEmailFromToken(jwt);
-                    
-                    UserDetails userDetails = customUserDetailsService.loadUserByUsername(username);
-                    
-                    UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
-                        userDetails, null, userDetails.getAuthorities());
-                    authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                    
-                    SecurityContextHolder.getContext().setAuthentication(authentication);
-                    log.debug("Set authentication for user: {} in security context", username);
-                } else {
-                    log.warn("Refresh token used for authentication, rejecting");
-                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                    response.getWriter().write("Refresh token cannot be used for authentication");
-                    return;
-                }
-            }
-        } catch (Exception e) {
-            log.error("Cannot set user authentication: {}", e.getMessage());
+        String jwt = extractBearer(request);
+
+        if(jwt != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+            jwtGenerador.parseAccessToken(jwt)
+                .ifPresent(claims -> authenticate(claims.getSubject(), request));
         }
         filterChain.doFilter(request, response);
     }
 
-    private String getJwtFromRequest(HttpServletRequest request) {
-        String bearerToken = request.getHeader("Authorization");
-        if (StringUtils.hasText(bearerToken) && bearerToken.startsWith("Bearer ")){
-            return bearerToken.substring(7);
+    private void authenticate(String email, HttpServletRequest request) {
+        try {
+            UserDetails user = userDetailsService.loadUserByUsername(email);
+            var auth = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
+            auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+            SecurityContextHolder.getContext().setAuthentication(auth);
+        } catch (Exception e) {
+            log.debug("Token válido de un usuario inexistente o desactivado");
         }
-        return null;
     }
-    
+
+    private String extractBearer(HttpServletRequest request) {
+        String header = request.getHeader(HttpHeaders.AUTHORIZATION);
+        return (header != null && header.startsWith("Bearer ")) ? header.substring(7).trim() : null;
+    }
 }

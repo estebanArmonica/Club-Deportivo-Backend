@@ -19,6 +19,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -66,6 +67,12 @@ public class AsistenciaController {
      * @return         -> devuelve un objeto json 
     */
     @GetMapping
+    @PreAuthorize(
+        "hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or " +
+        "(hasRole('PROFESOR_GRUPO') and #grupoId != null and @authz.esProfesorDeGrupo(#grupoId)) or " +
+        "(hasRole('PROFESOR_GRUPO') and #claseId != null and @authz.esProfesorDeClase(#claseId)) or " +
+        "(hasAnyRole('ALUMNO', 'APODERADO') and #alumnoId != null and @authz.puedeVerAlumno(#alumnoId))"
+    )
     public ResponseEntity<List<AsistenciaResponseDTO>> getAll(
         @RequestParam(required = false) Long claseId,
         @RequestParam(required = false) Long grupoId,
@@ -86,6 +93,7 @@ public class AsistenciaController {
      * @return         -> devuelve un objeto json
     */
     @GetMapping(params = "page")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<Page<AsistenciaResponseDTO>> getPage(
             @PageableDefault(size = 20, sort = "fechRegistro", direction = Sort.Direction.DESC) Pageable pageable) {
         return ResponseEntity.ok(asistenciaService.findAll(pageable).map(asistenciaMapper::toResponse));
@@ -97,6 +105,7 @@ public class AsistenciaController {
      * @return   -> devuelve un objeto json
     */
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or @authz.esProfesorDeAsistencia(#id)")
     public ResponseEntity<AsistenciaResponseDTO> getById(@PathVariable Long id) {
         return ResponseEntity.ok(asistenciaMapper.toResponse(asistenciaService.findById(id)));
     }
@@ -113,13 +122,17 @@ public class AsistenciaController {
      * @return        -> devuelve un objeto json
     */
     @PostMapping
+    @PreAuthorize(
+        "hasRole('ADMIN') or " +
+        "(hasRole('PROFESOR_GRUPO') and @authz.esProfesorDeClase(#request.claseId()))"
+    )
     public ResponseEntity<AsistenciaResponseDTO> create(@Valid @RequestBody AsistenciaCreateDTO request) {
         Asistencia created = asistenciaService.create(request);
 
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
-                .path("/{id}")
-                .buildAndExpand(created.getId())
-                .toUri();
+            .path("/{id}")
+            .buildAndExpand(created.getId())
+        .toUri();
 
         return ResponseEntity.created(location).body(asistenciaMapper.toResponse(created));
     }
@@ -137,6 +150,7 @@ public class AsistenciaController {
      * @return        -> devuelve un objeto json
     */
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN') or @authz.esProfesorDeAsistencia(#id)")
     public ResponseEntity<AsistenciaResponseDTO> update(@PathVariable Long id, @Valid @RequestBody AsistenciaUpdateDTO request) {
         return ResponseEntity.ok(asistenciaMapper.toResponse(asistenciaService.update(id, request)));
     }
@@ -145,6 +159,7 @@ public class AsistenciaController {
      * realizamo lo mismo que put
     */
     @PatchMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN') or @authz.esProfesorDeAsistencia(#id)")
     public ResponseEntity<AsistenciaResponseDTO> patch(@PathVariable Long id, @Valid @RequestBody AsistenciaPatchDTO request) {
         return ResponseEntity.ok(asistenciaMapper.toResponse(asistenciaService.marcarAsistencia(id, request.asistio())));
     }
@@ -161,6 +176,7 @@ public class AsistenciaController {
      * @return   -> devuelve un objeto json eliminado
     */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN') or @authz.esProfesorDeAsistencia(#id)")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         asistenciaService.deletePhysical(id);
         return ResponseEntity.noContent().build();
@@ -177,6 +193,7 @@ public class AsistenciaController {
      * @return -> devuelve un objeto json
     */
     @GetMapping("/estadisticas")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO')")
     public ResponseEntity<EstadisticasAsistenciaDTO> getEstadisticas() {
         return ResponseEntity.ok(asistenciaService.getEstadisticas());
     }

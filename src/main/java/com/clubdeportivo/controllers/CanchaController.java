@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.List;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -58,6 +59,7 @@ public class CanchaController {
      * @return             -> devuelve un objeto json
     */
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'CAPITAN')")
     public ResponseEntity<List<CanchaResponseDTO>> getAll(
         @RequestParam(required = false) Long sucursalId,
         @RequestParam(required = false) String tipo,
@@ -76,6 +78,7 @@ public class CanchaController {
      * @return   -> devuelve una cancha en json
     */
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'CAPITAN')")
     public ResponseEntity<CanchaResponseDTO> getById(@PathVariable Long id) {
         return ResponseEntity.ok(canchaMapper.toResponse(canchaService.findById(id)));
     }
@@ -86,8 +89,8 @@ public class CanchaController {
      * @return           -> deuvelve un objeto json
     */
     @GetMapping("/opciones")
-    public ResponseEntity<List<CanchaOpcionDTO>> getOpciones(
-            @RequestParam(required = false) Long sucursalId) {
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'CAPITAN')")
+    public ResponseEntity<List<CanchaOpcionDTO>> getOpciones(@RequestParam(required = false) Long sucursalId) {
         var filtro = new CanchaFiltro(sucursalId, null, true, null, null, null);
         return ResponseEntity.ok(canchaMapper.toOpcionesList(canchaService.search(filtro)));
     }
@@ -97,6 +100,7 @@ public class CanchaController {
      * @return -> devuelve un objeto json 
     */
     @GetMapping("/tipos")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL', 'PROFESOR_GRUPO', 'CAPITAN')")
     public ResponseEntity<List<String>> getTipos() {
         return ResponseEntity.ok(canchaService.getTiposDisponibles());
     }
@@ -113,13 +117,14 @@ public class CanchaController {
      * @return        -> deuvelve un objeto creado en json
     */
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<CanchaResponseDTO> create(@Valid @RequestBody CanchaRequestDTO request) {
         Cancha created = canchaService.create(request);
 
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
-                .path("/{id}")
-                .buildAndExpand(created.getId())
-                .toUri();
+            .path("/{id}")
+            .buildAndExpand(created.getId())
+        .toUri();
 
         return ResponseEntity.created(location).body(canchaMapper.toResponse(created));
     }
@@ -137,6 +142,7 @@ public class CanchaController {
      * @return        -> deuvelve un objeto json con los datos actualizados.
     */
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<CanchaResponseDTO> update(@PathVariable Long id, @Valid @RequestBody CanchaRequestDTO request) {
         return ResponseEntity.ok(canchaMapper.toResponse(canchaService.update(id, request)));
     }
@@ -148,6 +154,7 @@ public class CanchaController {
      * @return        -> devuelve un objeto json único
     */
     @PatchMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<CanchaResponseDTO> patch(@PathVariable Long id, @Valid @RequestBody CanchaPatchDTO request) {
         return ResponseEntity.ok(canchaMapper.toResponse(canchaService.cambiarDisponibilidad(id, request.disponible())));
     }
@@ -164,6 +171,7 @@ public class CanchaController {
      * @return   -> devuelve un objeto json de la cancha eliminada
     */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         canchaService.delete(id);
         return ResponseEntity.noContent().build();
@@ -180,6 +188,7 @@ public class CanchaController {
      * @return -> devuelve un objeto json
     */
     @GetMapping("/estadisticas")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL')")
     public ResponseEntity<EstadisticasCanchaDTO> getEstadisticas() {
         return ResponseEntity.ok(canchaService.getEstadisticas());
     }
