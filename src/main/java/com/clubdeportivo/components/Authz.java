@@ -99,4 +99,14 @@ public class Authz {
         return existe("SELECT i.id FROM Inscripcion i JOIN i.alumno.apoderados ap " +
                       "WHERE i.id = :id AND lower(ap.usuario.email) = :email", inscripcionId);
     }
+
+    public boolean esEncargadoDeCoordinacion(Long id) {
+        return existe("SELECT c.id FROM CoordinacionClase c WHERE c.id = :id " +
+                    "AND c.grupo.sucursal.id IN " + MIS_SUCURSALES, id);
+    }
+    
+    public boolean esProfesorDeCoordinacion(Long id) {
+        return existe("SELECT c.id FROM CoordinacionClase c WHERE c.id = :id " +
+                    "AND c.grupo.id IN " + MIS_GRUPOS, id);
+    }
 }

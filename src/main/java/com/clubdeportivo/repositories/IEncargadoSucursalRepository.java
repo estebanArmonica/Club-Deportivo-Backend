@@ -17,6 +17,10 @@ public interface IEncargadoSucursalRepository extends JpaRepository<EncargadoSuc
    // BÚSQUEDAS BÁSICAS
    // ============================================================
 
+   @Query("SELECT e.id.idSucursal FROM EncargadoSucursal e WHERE e.activo = true AND lower(e.user.email) = lower(:email)")
+   List<Long> findSucursalIdsActivasByEmail(@Param("email") String email);
+
+
    /**
     * Buscar registros por turno
    */

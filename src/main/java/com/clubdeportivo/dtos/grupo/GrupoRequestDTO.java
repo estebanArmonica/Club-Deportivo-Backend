@@ -3,6 +3,8 @@ package com.clubdeportivo.dtos.grupo;
 import java.math.BigDecimal;
 import java.time.LocalTime;
 
+import com.clubdeportivo.enums.pago.ModalidadCobro;
+
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
@@ -40,7 +42,11 @@ public record GrupoRequestDTO(
     Long categoriaId,
     
     @NotNull(message = "La sucursal es obligatoria") 
-    Long sucursalId
+    Long sucursalId,
+
+    ModalidadCobro modalidadCobro,
+
+    @Positive Integer montoMensual
 ) {
     
 }

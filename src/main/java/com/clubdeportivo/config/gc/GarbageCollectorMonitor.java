@@ -18,6 +18,7 @@ import javax.management.NotificationListener;
 import javax.management.openmbean.CompositeData;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import com.sun.management.GarbageCollectionNotificationInfo;
@@ -73,6 +74,17 @@ public class GarbageCollectorMonitor {
             }
         }
         registrations.clear();
+    }
+
+    @Scheduled(fixedDelayString = "#{@gcMonitoringProperties.statsInterval().toMillis()}")
+    void logSummary() {
+        MemoryUsage heap = memoryBean.getHeapMemoryUsage();
+        log.info("Heap: {}MB usados de {}MB", heap.getUsed() / BYTES_PER_MB, heap.getMax() / BYTES_PER_MB);
+        
+        statsByCollector.forEach((name, s) -> log.info(
+            "GC {}{}: {} ciclos, total {}ms, promedio {}ms",
+            name, s.concurrent() ? " (concurrente) ": "", s.count(), s.totalMs(), s.averageMs()
+        ));
     }
 
     private void onNotification(Notification notification, Object handback) {

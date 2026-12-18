@@ -8,12 +8,15 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.clubdeportivo.dtos.auth.AuthResponseDTO;
+import com.clubdeportivo.dtos.auth.ForgotPasswordRequest;
 import com.clubdeportivo.dtos.auth.LoginRequest;
 import com.clubdeportivo.dtos.auth.RefreshRequest;
+import com.clubdeportivo.dtos.auth.ResetPasswordRequest;
 import com.clubdeportivo.dtos.user.UsuarioCreateDTO;
 import com.clubdeportivo.services.auth.IAuthService;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -52,4 +55,16 @@ public class AuthController {
         authService.logout(request.refreshToken());
         return ResponseEntity.noContent().build();
     } 
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<Void> forgot(@Valid @RequestBody ForgotPasswordRequest req, HttpServletRequest http) {
+        authService.solicitarReset(req.email(), http.getRemoteAddr());
+        return ResponseEntity.accepted().build();       // 202 siempre, exista o no el email
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<Void> reset(@Valid @RequestBody ResetPasswordRequest req) {
+        authService.restablecer(req);
+        return ResponseEntity.noContent().build();
+    }
 }

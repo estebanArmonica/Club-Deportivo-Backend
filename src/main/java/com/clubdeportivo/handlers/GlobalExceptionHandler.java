@@ -20,6 +20,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 import com.clubdeportivo.errors.BusinessRuleException;
 import com.clubdeportivo.errors.ConflictException;
 import com.clubdeportivo.errors.ResourceNotFoundException;
+import com.clubdeportivo.errors.TooManyRequestsException;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -92,4 +93,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
         return handleExceptionInternal(ex, pd, headers, HttpStatus.BAD_REQUEST, request);
     }
+
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<ProblemDetail> handleTooMany(TooManyRequestsException ex) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(
+            HttpStatus.TOO_MANY_REQUESTS, "Demasiados intentos. Intente nuevamente más tarde."
+        );
+        pd.setTitle("Demasiados intentos");
+        
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+            .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+        .body(pd);
+}
 }

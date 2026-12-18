@@ -2,6 +2,8 @@ package com.clubdeportivo.models;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
@@ -16,6 +18,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDate;
+
+import com.clubdeportivo.enums.pago.PlazoPago;
 
 @Data
 @Entity
@@ -51,4 +55,15 @@ public class Inscripcion {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "id_alumno", nullable = false)
     private Alumno alumno;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "plazo", nullable = false, length = 15)
+    private PlazoPago plazoPago;
+
+    @Column(name = "requiere_pago", nullable = false)
+    @Builder.Default
+    private boolean requierePago = true;
+
+    @Column(name = "monto_inscripcion")
+    private Integer montoInscripcion;
 }

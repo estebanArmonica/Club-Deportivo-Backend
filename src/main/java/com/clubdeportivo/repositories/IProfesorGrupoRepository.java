@@ -17,6 +17,9 @@ public interface IProfesorGrupoRepository extends JpaRepository<ProfesorGrupo, P
     // BÚSQUEDAS BÁSICAS
     // ============================================================
 
+    @Query("SELECT p.id.idGrupo FROM ProfesorGrupo p WHERE p.activo = true AND lower(p.user.email) = lower(:email)")
+    List<Long> findGrupoIdsActivosByEmail(@Param("email") String email);
+
     /**
      * Buscar registros activos
      */

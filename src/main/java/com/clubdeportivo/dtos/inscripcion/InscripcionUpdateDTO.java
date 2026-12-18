@@ -9,5 +9,7 @@ import jakarta.validation.constraints.Size;
 public record InscripcionUpdateDTO(
     @NotNull LocalDate fechInicio,
     @NotNull LocalDate fechFin,
-    @NotBlank @Size(max = 30) String metodoPago
+    @NotBlank @Size(max = 30) String metodoPago,
+    Boolean requierePago,
+    Integer montoInscripcion
 ) {}

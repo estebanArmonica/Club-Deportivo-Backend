@@ -5,7 +5,7 @@ import java.time.LocalDate;
 public record ClubResponseDTO(
     Long id, 
     String nombre, 
-    String cuit, 
+    String rut, 
     String telefono,
     String email, 
     String direccion, 

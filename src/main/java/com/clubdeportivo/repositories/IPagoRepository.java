@@ -1,5 +1,6 @@
 package com.clubdeportivo.repositories;
 
+import com.clubdeportivo.enums.pago.TipoPago;
 import com.clubdeportivo.models.Inscripcion;
 import com.clubdeportivo.models.Pago;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -9,7 +10,9 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface IPagoRepository extends JpaRepository<Pago, Long>, JpaSpecificationExecutor<Pago> {
@@ -123,6 +126,8 @@ public interface IPagoRepository extends JpaRepository<Pago, Long>, JpaSpecifica
        "WHERE p.inscripcion.id = :inscripcionId AND LOWER(p.estado) = 'pendiente'")
     boolean existsPagoPendienteByInscripcionId(@Param("inscripcionId") Long inscripcionId);
 
+    boolean existsByInscripcionIdAndTipoAndEstadoIn(Long inscripcionId, TipoPago tipo, Collection<String> estados);
+    Optional<Pago> findFirstByInscripcionIdAndTipoAndEstadoInOrderByPeriodoHastaDesc(Long inscripcionId, TipoPago tipo, Collection<String> estados);
     // ============================================================
     // BÚSQUEDAS ORDENADAS
     // ============================================================
@@ -223,6 +228,12 @@ public interface IPagoRepository extends JpaRepository<Pago, Long>, JpaSpecifica
      * Contar pagos pendientes
      */
     long countByEstado(String estado);
+
+    @Query(
+        "SELECT COALESCE(SUM(p.monto), 0L) FROM Pago p WHERE p.inscripcion.id = :id AND p.tipo = :tipo " +
+        "AND p.estado = :estado AND p.periodoDesde >= :desde AND p.periodoDesde <= :hasta"
+    )
+    Long sumMonto(@Param("id") Long id, @Param("tipo") TipoPago tipo, @Param("estado") String estado, @Param("desde") LocalDate desde, @Param("hasta") LocalDate hasta);
 
     @Query("SELECT COALESCE(SUM(p.monto), 0L) FROM Pago p " +
         "WHERE p.estado = :estado AND p.fechPago BETWEEN :desde AND :hasta")

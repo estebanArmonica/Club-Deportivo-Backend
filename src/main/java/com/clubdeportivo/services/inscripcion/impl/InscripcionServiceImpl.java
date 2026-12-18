@@ -20,6 +20,7 @@ import com.clubdeportivo.dtos.inscripcion.EstadisticasInscripcionDTO;
 import com.clubdeportivo.dtos.inscripcion.InscripcionCreateDTO;
 import com.clubdeportivo.dtos.inscripcion.InscripcionFiltro;
 import com.clubdeportivo.dtos.inscripcion.InscripcionUpdateDTO;
+import com.clubdeportivo.enums.pago.PlazoPago;
 import com.clubdeportivo.errors.BusinessRuleException;
 import com.clubdeportivo.errors.ConflictException;
 import com.clubdeportivo.errors.ResourceNotFoundException;
@@ -119,13 +120,22 @@ public class InscripcionServiceImpl implements IInscripcionService {
 
     // ---------------- CRUD ----------------
     @Override
-    public Inscripcion create(InscripcionCreateDTO req) {
+    public Inscripcion create(InscripcionCreateDTO req, boolean esAdmin) {
         validarFechas(req.fechInicio(), req.fechFin());
         Alumno alumno = resolverAlumno(req.alumnoId());
         Grupo grupo = resolverGrupo(req.grupoId());
 
         validarNoDuplicada(alumno.getId(), grupo.getId(), null);
         validarCupos(grupo);
+
+        LocalDate inicio = req.fechInicio();
+        LocalDate fin    = (req.plazo() == PlazoPago.SEMESTRAL ? inicio.plusMonths(6) : inicio.plusYears(1)).minusDays(1);
+
+        boolean requierePago = esAdmin ? (req.requierePago() == null || req.requierePago()) : true;
+        Integer monto = esAdmin ? req.montoInscripcion() : null;
+        if (requierePago && esAdmin && monto == null) {
+            throw new BusinessRuleException("Indique el monto de la inscripción o desactive 'requierePago'");
+        }
 
         Inscripcion inscripcion = Inscripcion.builder()
             .fechInscripcion(LocalDate.now(ZONA))
@@ -135,6 +145,10 @@ public class InscripcionServiceImpl implements IInscripcionService {
             .metodoPago(req.metodoPago().trim())
             .alumno(alumno)
             .grupo(grupo)
+            .plazoPago(req.plazo())
+            .fechFin(fin)
+            .requierePago(requierePago)
+            .montoInscripcion(monto)
         .build();
 
         return inscripcionRepository.save(inscripcion);

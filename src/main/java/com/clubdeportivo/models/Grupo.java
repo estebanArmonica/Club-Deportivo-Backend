@@ -2,6 +2,8 @@ package com.clubdeportivo.models;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
@@ -17,6 +19,8 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.LocalTime;
+
+import com.clubdeportivo.enums.pago.ModalidadCobro;
 
 @Data
 @Entity
@@ -59,4 +63,13 @@ public class Grupo {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "id_sucursal", nullable = false)
     private Sucursal sucursal;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "modalidad_cobro", nullable = false, length = 25)
+    @Builder.Default
+    private ModalidadCobro modalidadCobro = ModalidadCobro.POR_CLASE_MENSUAL;
+
+    // solo en caso de que sea mensualidad fija aplica esta columna (queda opcinal)
+    @Column(name = "monto_mensual")
+    private Integer montoMensual;
 }

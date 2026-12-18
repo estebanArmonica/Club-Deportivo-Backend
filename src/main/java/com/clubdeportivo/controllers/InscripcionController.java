@@ -119,8 +119,8 @@ public class InscripcionController {
         "hasAnyRole('ADMIN', 'ENCARGADO_SUCURSAL') or " +
         "(hasRole('APODERADO') and @authz.esApoderadoDeAlumno(#request.alumnoId()))"
     )
-    public ResponseEntity<InscripcionResponseDTO> create(@Valid @RequestBody InscripcionCreateDTO request) {
-        Inscripcion created = inscripcionService.create(request);
+    public ResponseEntity<InscripcionResponseDTO> create(@Valid @RequestBody InscripcionCreateDTO request, boolean esAdmin) {
+        Inscripcion created = inscripcionService.create(request, esAdmin);
 
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
             .path("/{id}")

@@ -29,8 +29,8 @@ public class Club {
     @Column(name = "nombre", length = 35, nullable = false)
     private String nombre;
 
-    @Column(name = "cuit", length = 50, nullable = false)
-    private String cuit;
+    @Column(name = "rut", length = 12, nullable = false)
+    private String rut;
 
     @Column(name = "telefono", length = 20, nullable = false)
     private String telefono;

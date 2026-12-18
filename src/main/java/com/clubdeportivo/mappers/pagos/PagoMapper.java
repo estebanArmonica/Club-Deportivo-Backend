@@ -11,9 +11,16 @@ import java.util.List;
 public class PagoMapper {
     public PagoResponseDTO toResponse(Pago p) {
         return new PagoResponseDTO(
-            p.getId(), p.getMonto(), p.getFechPago(), p.getMetodoPago(),
-            p.getEstado(), p.getObservaciones(),
-            p.getInscripcion() != null ? p.getInscripcion().getId() : null
+            p.getId(), 
+            p.getMonto(), 
+            p.getFechPago(), 
+            p.getMetodoPago(),
+            p.getEstado(), 
+            p.getObservaciones(),
+            p.getInscripcion() != null ? p.getInscripcion().getId() : null,
+            p.getPeriodoDesde(),
+            p.getPeriodoHasta(),
+            p.getTipo()
         );
     }
 

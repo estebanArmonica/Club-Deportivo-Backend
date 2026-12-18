@@ -20,6 +20,7 @@ import com.clubdeportivo.errors.ResourceNotFoundException;
 import com.clubdeportivo.models.Club;
 import com.clubdeportivo.repositories.IClubRepository;
 import com.clubdeportivo.services.club.IClubService;
+import com.clubdeportivo.utils.RutUtils;
 
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
@@ -54,14 +55,14 @@ public class ClubServiceImpl implements IClubService {
     @Override
     public Club create(ClubRequestDTO req) {
         String nombre = req.nombre().trim();
-        String cuit   = req.cuit().trim();
+        String rut   = req.rut().trim();
         String email  = normalizarEmail(req.email());
 
         if (clubRepository.existsByNombreIgnoreCase(nombre)) {
             throw new ConflictException("Ya existe un club con el nombre: " + nombre);
         }
-        if (clubRepository.existsByCuit(cuit)) {
-            throw new ConflictException("Ya existe un club con el CUIT: " + cuit);
+        if (clubRepository.existsByRut(rut)) {
+            throw new ConflictException("Ya existe un club con el RUT: " + rut);
         }
         if (clubRepository.existsByEmailIgnoreCase(email)) {
             throw new ConflictException("Ya existe un club con el email: " + email);
@@ -69,7 +70,7 @@ public class ClubServiceImpl implements IClubService {
 
         Club club = Club.builder()
             .nombre(nombre)
-            .cuit(cuit)
+            .rut(rut)
             .telefono(req.telefono().trim())
             .email(email)
             .direccion(req.direccion().trim())
@@ -85,14 +86,14 @@ public class ClubServiceImpl implements IClubService {
         Club existente = findById(id);
 
         String nombre = req.nombre().trim();
-        String cuit   = req.cuit().trim();
+        String rut   = req.rut().trim();
         String email  = normalizarEmail(req.email());
 
         if (clubRepository.existsByNombreIgnoreCaseAndIdNot(nombre, id)) {
             throw new ConflictException("Ya existe otro club con el nombre: " + nombre);
         }
-        if (clubRepository.existsByCuitAndIdNot(cuit, id)) {
-            throw new ConflictException("Ya existe otro club con el CUIT: " + cuit);
+        if (clubRepository.existsByRutAndIdNot(rut, id)) {
+            throw new ConflictException("Ya existe otro club con el CUIT: " + rut);
         }
         if (clubRepository.existsByEmailIgnoreCaseAndIdNot(email, id)) {
             throw new ConflictException("Ya existe otro club con el email: " + email);
@@ -104,7 +105,7 @@ public class ClubServiceImpl implements IClubService {
         }
 
         existente.setNombre(nombre);
-        existente.setCuit(cuit);
+        existente.setRut(rut);
         existente.setTelefono(req.telefono().trim());
         existente.setEmail(email);
         existente.setDireccion(req.direccion().trim());
@@ -149,8 +150,8 @@ public class ClubServiceImpl implements IClubService {
             if (f.direccion() != null && !f.direccion().isBlank()) {
                 p.add(cb.like(cb.lower(root.get("direccion")), "%" + f.direccion().trim().toLowerCase() + "%"));
             }
-            if (f.cuit() != null && !f.cuit().isBlank()) {
-                p.add(cb.equal(root.get("cuit"), f.cuit().trim()));
+            if (f.rut() != null && !f.rut().isBlank()) {
+                p.add(cb.equal(root.get("rut"), RutUtils.formatear(f.rut())));
             }
             if (f.email() != null && !f.email().isBlank()) {
                 p.add(cb.equal(root.get("email"), normalizarEmail(f.email())));

@@ -12,7 +12,7 @@ import com.clubdeportivo.dtos.inscripcion.InscripcionUpdateDTO;
 import com.clubdeportivo.models.Inscripcion;
 
 public interface IInscripcionService {
-    Inscripcion create(InscripcionCreateDTO request);
+    Inscripcion create(InscripcionCreateDTO request, boolean esAdmin);
     Inscripcion update(Long id, InscripcionUpdateDTO request);
     Inscripcion cambiarEstado(Long id, String nuevoEstado);
     void deletePhysical(Long id);

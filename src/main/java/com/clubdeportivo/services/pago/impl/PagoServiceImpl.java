@@ -4,9 +4,11 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.springframework.data.domain.Page;
@@ -25,6 +27,8 @@ import com.clubdeportivo.dtos.pago.PagoFiltro;
 import com.clubdeportivo.dtos.pago.PagoUpdateDTO;
 import com.clubdeportivo.dtos.pago.ResumenDiarioDTO;
 import com.clubdeportivo.dtos.pago.TotalPagosDTO;
+import com.clubdeportivo.enums.pago.PlazoPago;
+import com.clubdeportivo.enums.pago.TipoPago;
 import com.clubdeportivo.errors.BusinessRuleException;
 import com.clubdeportivo.errors.ConflictException;
 import com.clubdeportivo.errors.ResourceNotFoundException;
@@ -51,6 +55,8 @@ public class PagoServiceImpl implements IPagoService {
     private static final String PAGADO      = "pagado";
     private static final String CANCELADO   = "cancelado";
     private static final String REEMBOLSADO = "reembolsado";
+    private static final List<String> VIGENTES = List.of("pendiente", "pagado");
+    private static final int RENOVACION_ANTICIPADA_DIAS = 30;
 
     /** Transiciones permitidas. cancelado y reembolsado son estados finales. */
     private static final Map<String, Set<String>> TRANSICIONES = Map.of(
@@ -114,9 +120,49 @@ public class PagoServiceImpl implements IPagoService {
 
         LocalDate fecha = req.fechPago() != null ? req.fechPago() : LocalDate.now(ZONA);
 
+        LocalDate hoy = LocalDate.now(ZONA), desde, hasta;
+        switch (req.tipo()) {
+            case INSCRIPCION -> {
+                if (!inscripcion.isRequierePago()) {
+                    throw new BusinessRuleException("Esta inscripción no requiere pago");
+                }
+                if (pagoRepository.existsByInscripcionIdAndTipoAndEstadoIn(
+                        inscripcion.getId(), TipoPago.INSCRIPCION, VIGENTES)) {
+                    throw new ConflictException("La inscripción ya tiene un pago registrado (se paga una sola vez)");
+                }
+                desde = inscripcion.getFechInicio();
+                hasta = inscripcion.getFechFin();
+            }
+            case MATRICULA -> {
+                if (req.plazo() == null) throw new BusinessRuleException("Indique el plazo de la matrícula");
+                Optional<Pago> previa = pagoRepository
+                        .findFirstByInscripcionIdAndTipoAndEstadoInOrderByPeriodoHastaDesc(
+                                inscripcion.getId(), TipoPago.MATRICULA, VIGENTES);
+                desde = hoy;
+                if (previa.isPresent() && !previa.get().getPeriodoHasta().isBefore(hoy)) {
+                    LocalDate venceEl = previa.get().getPeriodoHasta();
+                    if (ChronoUnit.DAYS.between(hoy, venceEl) > RENOVACION_ANTICIPADA_DIAS) {
+                        throw new ConflictException("La matrícula está vigente hasta " + venceEl
+                                + "; solo puede renovarse en los últimos " + RENOVACION_ANTICIPADA_DIAS + " días");
+                    }
+                    desde = venceEl.plusDays(1);               // la renovación continúa donde termina la anterior
+                }
+                hasta = (req.plazo() == PlazoPago.SEMESTRAL ? desde.plusMonths(6) : desde.plusYears(1)).minusDays(1);
+            }
+            case MENSUALIDAD -> {
+                if (req.periodo() == null) throw new BusinessRuleException("Indique el mes que se paga");
+                desde = req.periodo().atDay(1);
+                hasta = req.periodo().atEndOfMonth();
+            }
+            default -> throw new IllegalStateException();
+        }
+
         Pago pago = Pago.builder()
             .inscripcion(inscripcion)
             .monto(req.monto())
+            .tipo(req.tipo())
+            .periodoDesde(desde)
+            .periodoHasta(hasta)
             .fechPago(fecha)
             .metodoPago(req.metodoPago().trim())
             .estado(estado)

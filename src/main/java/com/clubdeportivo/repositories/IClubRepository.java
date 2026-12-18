@@ -45,8 +45,8 @@ public interface IClubRepository extends JpaRepository<Club, Long>, JpaSpecifica
     Boolean existsByNombreIgnoreCase(String nombre);
     Boolean existsByNombreIgnoreCaseAndIdNot(String nombre, Long id);
 
-    Boolean existsByCuit(String cuit);
-    Boolean existsByCuitAndIdNot(String cuit, Long id);
+    Boolean existsByRut(String rut);
+    Boolean existsByRutAndIdNot(String rut, Long id);
 
     Boolean existsByEmailIgnoreCase(String email);
     Boolean existsByEmailIgnoreCaseAndIdNot(String email, Long id);
@@ -66,7 +66,7 @@ public interface IClubRepository extends JpaRepository<Club, Long>, JpaSpecifica
     /**
      * Buscar club por CUIT
      */
-    Optional<Club> findByCuit(String cuit);
+    Optional<Club> findByRut(String rut);
 
     /**
      * Buscar club por email
@@ -199,7 +199,7 @@ public interface IClubRepository extends JpaRepository<Club, Long>, JpaSpecifica
     /**
      * Obtener solo ID, nombre y CUIT de clubes activos (para combos/selects)
      */
-    @Query("SELECT c.id, c.nombre, c.cuit FROM Club c WHERE c.activo = true ORDER BY c.nombre ASC")
+    @Query("SELECT c.id, c.nombre, c.rut FROM Club c WHERE c.activo = true ORDER BY c.nombre ASC")
     List<Object[]> findIdNombreCuitByActivoTrue();
 
     // ============================================================

@@ -12,7 +12,7 @@ import com.clubdeportivo.models.Club;
 public class ClubMapper {
     public ClubResponseDTO toResponse(Club c) {
         return new ClubResponseDTO(
-                c.getId(), c.getNombre(), c.getCuit(), c.getTelefono(),
+                c.getId(), c.getNombre(), c.getRut(), c.getTelefono(),
                 c.getEmail(), c.getDireccion(), c.getActivo(), c.getFechCreacion()
         );
     }
@@ -23,7 +23,7 @@ public class ClubMapper {
 
     public List<ClubOpcionDTO> toOpcionesList(List<Club> clubes) {
         return clubes.stream()
-                .map(c -> new ClubOpcionDTO(c.getId(), c.getNombre(), c.getCuit()))
+                .map(c -> new ClubOpcionDTO(c.getId(), c.getNombre(), c.getRut()))
                 .toList();
     }
 }
